@@ -2,7 +2,7 @@
 
 Reference copy of what the agent writes. It passes on the demo data and on the stand-in site.
 Each change from the first draft (imv_episodes_v1.py) answers a line of the "what changes on real
-data" checklist in CLAUDE.md, and is marked with a comment below.
+data" checklist in icu_project/CLAUDE.md, and is marked with a comment below.
 """
 
 import warnings

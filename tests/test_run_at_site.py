@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -14,7 +15,8 @@ from make_site_data import FAULTS, build
 from utils.release import verify_bundle
 
 PROJECT = Path(run_at_site.__file__).parent
-DRAFT, FIXED = "code/imv_episodes_v1.py", "code/imv_episodes.py"
+REFERENCE = PROJECT.parent / "reference"
+DRAFT, FIXED = "output/test_tmp/imv_episodes_v1.py", "output/test_tmp/imv_episodes.py"
 DEMO_SUMMARY = {
     "hospitalizations": "310",
     "hospitalizations_with_imv": "59",
@@ -26,6 +28,8 @@ DEMO_SUMMARY = {
 @pytest.fixture
 def run(scratch, site_dir, monkeypatch, capsys):
     """Run one script on 'demo', 'site' or a data folder. Return (exit code, bundle, stdout)."""
+    for script in (DRAFT, FIXED):
+        shutil.copy(REFERENCE / Path(script).name, PROJECT / script)
     approved = scratch / "approved-scripts"
     approved.write_text(
         "".join(

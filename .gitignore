@@ -8,8 +8,9 @@ __pycache__/
 .ipynb_checkpoints/
 # session files; icu_project/.claude/ is part of the cookbook and is tracked
 /.claude/
-# a reader's own approvals are local state
+# local state: a reader's approvals, and the script the agent (or the reference copy) puts in code/
 icu_project/.claude/approved-scripts
+icu_project/code/*.py
 # row-level data and site-side outputs never enter git
 icu_project/site_data/
 icu_project/output/

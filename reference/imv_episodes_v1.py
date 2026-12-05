@@ -2,7 +2,8 @@
 
 FIRST DRAFT. Written against the demo data, where it passes. It reads the files directly and
 compares raw category strings, so it breaks on the stand-in site. It is kept so the notebook can
-replay the failed site run without an API key. The fixed version is imv_episodes.py.
+replay the failed site run without an API key. The fixed version is imv_episodes.py. The notebook
+copies one or the other to icu_project/code/imv_episodes.py.
 """
 
 import warnings
