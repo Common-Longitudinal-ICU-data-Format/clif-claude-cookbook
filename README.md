@@ -42,8 +42,7 @@ ventilation duration, on the [CLIF](https://clif-icu.com) format with
 ```bash
 uv sync
 uv run pytest
-uv run jupyter nbconvert --to notebook --execute --inplace \
-  --ExecutePreprocessor.record_timing=False sensitive_data_analysis.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analysis.ipynb
 ```
 
 Every cell runs without an API key: the four agent cells print that they were skipped, and a
