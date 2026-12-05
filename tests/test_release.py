@@ -47,7 +47,7 @@ def test_rule1_only_tables_and_json(tmp_path):
         "birth_date",
         "zip",
         "device_name",
-        "10001217",
+        "99999991",
         "2110-01-01",
     ],
 )
@@ -58,11 +58,11 @@ def test_rule2_rejects_identifier_and_date_column_names(column):
 @pytest.mark.parametrize(
     "values",
     [
-        ["2110-04-11", "2110-04-12"],
-        ["4/11/2110", "x"],
+        ["2999-04-11", "2999-04-12"],
+        ["4/11/2999", "x"],
         ["a 03:15:00", "b"],
-        ["10001217", "10002428"],
-        list(pd.to_datetime(["2110-04-11", "2110-04-12"])),
+        ["99999991", "99999992"],
+        list(pd.to_datetime(["2200-04-11", "2200-04-12"])),
     ],
 )
 def test_rule2_rejects_values_that_look_like_dates_or_ids(values):
@@ -70,7 +70,7 @@ def test_rule2_rejects_values_that_look_like_dates_or_ids(values):
 
 
 def test_rule2_applies_to_json(tmp_path):
-    record = release(tmp_path, "error.json", {"frames": [{"note": "seen at 2110-04-11 03:15"}]})
+    record = release(tmp_path, "error.json", {"frames": [{"note": "seen at 2999-04-11 03:15"}]})
     assert (record["status"], record["rule"]) == ("rejected", 2)
 
 
@@ -94,7 +94,10 @@ def test_rule4_suppresses_small_counts_and_blanks_derived_values():
 
 def test_rule4_derived_values_follow_the_count_they_depend_on():
     df = bands(
-        [24, 15, 20], n_died=[3, 2, 12], pct_died=[12.5, 13.3, 60.0], median_hours=[6, 58, 162]
+        [24, 15, 20],
+        n_died=[3, 2, 12],
+        pct_died=[12.5, 13.3, 60.0],
+        median_hours=[6.0, 58.0, 162.0],
     )
     table = Table(
         df, counts=["n", "n_died"], derived={"pct_died": ["n", "n_died"], "median_hours": ["n"]}
@@ -102,7 +105,7 @@ def test_rule4_derived_values_follow_the_count_they_depend_on():
     out, n = release_table(table)
     assert out["n_died"].tolist() == ["<11", "<11", "12"]
     assert out["pct_died"].tolist() == ["", "", "60.0"]
-    assert out["median_hours"].tolist() == ["6", "58", "162"]
+    assert out["median_hours"].tolist() == ["6.0", "58.0", "162.0"]
     assert n == 2
 
 
@@ -181,8 +184,42 @@ def test_verify_bundle_rechecks_what_arrived(tmp_path):
 
     (tmp_path / "results/t.csv").write_text("band,n\nb0,5\nb1,20\n")  # tampered after release
     (tmp_path / "results/rows.parquet").write_bytes(b"PAR1")
-    (tmp_path / "extra.json").write_text(json.dumps({"when": "2110-04-11"}))
+    (tmp_path / "extra.json").write_text(json.dumps({"when": "2999-04-11"}))
     verdict = verify_bundle(tmp_path)
     assert verdict["results/t.csv"] == "checksum mismatch"
     assert verdict["results/rows.parquet"] == "rule 1: file type"
     assert verdict["extra.json"] == "not in manifest"
+
+
+# Findings from the PHI audit, each closed by a rule above.
+def test_rule3_rejects_a_whole_number_column_that_is_not_declared():
+    assert rejected_rule(bands([20, 30], deaths=[4, 3])) == 3
+
+
+def test_rule6_also_runs_along_a_row_of_counts():
+    df = bands([40, 50], n_died=[4, 20], n_alive=[36, 30])
+    out, _ = release_table(Table(df, counts=["n", "n_died", "n_alive"], partition=False))
+    assert out.loc[0].tolist() == ["b0", "40", "<11", "suppressed"]
+    assert out.loc[1].tolist() == ["b1", "50", "20", "30"]
+
+
+@pytest.mark.parametrize("column", ["h99999991", "patientid", "pid", "admit_time"])
+def test_rule2_rejects_disguised_identifier_column_names(column):
+    assert rejected_rule(bands([20, 30]).rename(columns={"band": column})) == 2
+
+
+@pytest.mark.parametrize("label", ["99991", "04-03-2999 12:30", "Mar 4 2999"])
+def test_rule2_rejects_more_date_and_id_shapes_in_labels(label):
+    assert rejected_rule(pd.DataFrame({"group": [label, "x"], "n": [20, 30]})) == 2
+
+
+@pytest.mark.parametrize("name", ["results/../../x.csv", "/tmp/x.csv", "results/Jane Doe.csv"])
+def test_rule1_rejects_file_names_that_carry_a_path_or_text(tmp_path, name):
+    record = release(tmp_path / "bundle", name, Table(bands([20, 30]), counts=["n"]))
+    assert record == {
+        "file": "(invalid name)",
+        "status": "rejected",
+        "rule": 1,
+        "reason": "file type",
+    }
+    assert not list(tmp_path.rglob("*.csv"))

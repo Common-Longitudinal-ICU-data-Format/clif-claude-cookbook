@@ -5,13 +5,15 @@ named in the manifest by rule number only, never by its contents.
 
   1. File types      CSV (from a Table) and JSON (from a dict) only.
   2. No identifiers  No column named like an ID, MRN, date, timestamp, ZIP or raw `*_name`, and no
-                     value that looks like a date, a time or a long number.
-  3. Count required  Every table declares its count columns. No count, no release.
+                     label that looks like a date, a time or a long number.
+  3. Count required  Every table declares its count columns. No count, no release, and every
+                     whole-number column must be declared.
   4. Suppression     A count from 1 to min_cell - 1 becomes `<min_cell`, and every value derived
                      from it in that row is blanked.
   5. No extremes     Minimum, maximum and range columns are never released.
-  6. Complementary   If a table has exactly one hidden cell in a count column, the next-smallest
-                     cell is hidden too, so the first cannot be found by subtraction from a total.
+  6. Complementary   If a count column, or a row of three or more counts, has exactly one hidden
+                     cell, the next-smallest cell is hidden too, so the first cannot be found by
+                     subtraction from a total.
   7. Size cap        Over 200 rows is rejected: a table that long is usually row-level data.
 
 The threshold and the zero rule are site policy, set once in config/policy.json.
@@ -37,13 +39,19 @@ RULES = {
     7: "over 200 rows",
 }
 
-_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+_FILE = re.compile(r"(results/)?[a-z][a-z0-9_]*\.(csv|json)")
+_NAME = re.compile(r"[A-Za-z_]+")  # no digits: a pivot can turn identifiers into column names
 _IDENTIFYING = re.compile(
-    r"(^|_)(id|ids|mrn|dttm|date|datetime|timestamp|dob|zip|zipcode|name)(_|$)", re.IGNORECASE
+    r"(^|_)(id|ids|pid|mrn|csn|ssn|dttm|date|datetime|time|timestamp|dob|zip|zipcode|name"
+    r"|(patient|subject|person|encounter|hospitalization|visit)ids?)(_|$)",
+    re.IGNORECASE,
 )
-_EXTREME = re.compile(r"(^|_)(min|max|minimum|maximum|range)(_|$)", re.IGNORECASE)
-_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}:\d{2}")
-_DATE_OR_ID = re.compile(_DATE.pattern + r"|\d{6,}")
+_EXTREME = re.compile(r"(?:^|_)(?:min|max|minimum|maximum|range)(?:_|$)", re.IGNORECASE)
+_DATE = re.compile(
+    r"(?i)\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}:\d{2}"
+    r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? \d{2,4}"
+)
+_DATE_OR_ID = re.compile(_DATE.pattern + r"|\d{5,}")
 
 
 class Rejected(Exception):
@@ -112,6 +120,9 @@ def release_table(table, min_cell=None, suppress_zeros=None):
             or (df[c] < 0).any()
         ):
             raise Rejected(3)
+    for col in df.columns:  # a whole-number column that is not declared is a count in disguise
+        if col not in counts and pd.api.types.is_integer_dtype(df[col]):
+            raise Rejected(3)
 
     shown = {c: df[c].map(lambda n: suppress(n, min_cell, suppress_zeros)) for c in counts}
     hidden = {c: shown[c].map(lambda v: isinstance(v, str)) for c in counts}
@@ -123,6 +134,15 @@ def release_table(table, min_cell=None, suppress_zeros=None):
                     raise Rejected(6)
                 shown[c][cover.idxmin()] = "suppressed"
                 hidden[c][cover.idxmin()] = True
+    if len(counts) > 2:  # the same along a row: n - n_alive would give n_died away
+        for i in df.index:
+            if sum(hidden[c][i] for c in counts) == 1:
+                cover = df.loc[i, [c for c in counts if not hidden[c][i]]].astype(float)
+                cover = cover[cover > 0]
+                if cover.empty:
+                    raise Rejected(6)
+                shown[cover.idxmin()][i] = "suppressed"
+                hidden[cover.idxmin()][i] = True
 
     out = pd.DataFrame(index=df.index)
     for col in df.columns:
@@ -138,9 +158,10 @@ def release_table(table, min_cell=None, suppress_zeros=None):
 
 
 def _check_json(obj):
-    """Rule 2 for JSON: no string anywhere in it may look like a date or a time."""
+    """Rule 2 for JSON: no key or string anywhere in it may look like a date or a time."""
     if isinstance(obj, dict):
-        for value in obj.values():
+        for key, value in obj.items():
+            _check_json(str(key))
             _check_json(value)
     elif isinstance(obj, list):
         for value in obj:
@@ -151,11 +172,13 @@ def _check_json(obj):
 
 def release(bundle, name, content, min_cell=None, suppress_zeros=None):
     """Put one file through the gate and into the bundle. Return its manifest record."""
+    if not isinstance(name, str) or not _FILE.fullmatch(name):  # a name can carry text or a path
+        return {"file": "(invalid name)", "status": "rejected", "rule": 1, "reason": RULES[1]}
     path = Path(bundle) / name
     try:
         if name.endswith(".csv") and isinstance(content, Table):
             out, n_hidden = release_table(content, min_cell, suppress_zeros)
-            text = out.to_csv(index=False)
+            text = out.to_csv(index=False, lineterminator="\n")
             extra = {"counts": list(content.counts), "cells_suppressed": n_hidden}
         elif name.endswith(".json") and isinstance(content, dict):
             _check_json(content)
@@ -165,7 +188,7 @@ def release(bundle, name, content, min_cell=None, suppress_zeros=None):
     except Rejected as r:
         return {"file": name, "status": "rejected", "rule": r.rule, "reason": RULES[r.rule]}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_bytes(text.encode())  # the bytes that were hashed, on every OS
     digest = hashlib.sha256(text.encode()).hexdigest()
     return {"file": name, "status": "released", "sha256": digest, **extra}
 
