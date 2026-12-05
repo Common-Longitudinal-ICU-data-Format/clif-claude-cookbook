@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./site_data/**)",
+      "Edit(./site_data/**)",
+      "Read(./config/site.json)",
+      "Edit(./config/site.json)",
+      "Edit(./config/policy.json)",
+      "Edit(./utils/release.py)",
+      "Edit(./run_at_site.py)",
+      "Edit(./.claude/**)"
+    ],
+    "disableBypassPermissionsMode": "disable"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Edit|Write|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/no_row_dumps.py",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  },
+  "autoMemoryEnabled": false,
+  "cleanupPeriodDays": 7
+}
