@@ -6,7 +6,7 @@ It runs the analysis script and writes a return bundle, whether the run succeeds
 file in the bundle goes through the release gate (utils/release.py):
 
     results/*.csv        aggregate tables that passed the gate
-    schema_report.json   column names, dtypes, empty columns, duplicate count, category values
+    schema_report.json   column names, dtypes, empty columns, duplicate count, category names
     error.json           on failure: exception class, stage, and line numbers in project code
     manifest.json        script hash, versions, status, threshold, and a checksum per file
 
@@ -61,17 +61,15 @@ def schema_report(config, tables):
             report[table] = {"missing": True}
             continue
         df = pd.read_parquet(path)  # shortcut: reads the whole table; use DuckDB at site scale
+        # A value is named only when at least min_cell hospitalizations carry it. No counts are
+        # released: they could be subtracted from the result tables.
+        stays = df["hospitalization_id"] if "hospitalization_id" in df else df.index.to_series()
         categories = {}
         for col in df.columns[df.columns.str.endswith("_category")]:
-            counts = df[col].value_counts()
-            safe = [
-                v
-                for v, n in counts.items()
-                if n >= POLICY["min_cell"] and SAFE_VALUE.fullmatch(str(v))
-            ]
-            categories[col] = {str(v): int(counts[v]) for v in safe}
-            if len(safe) < len(counts):
-                categories[col]["other"] = suppress(counts.drop(safe).sum())
+            n_stays = stays.groupby(df[col]).nunique()
+            named = n_stays[n_stays >= POLICY["min_cell"]].index.astype(str)
+            named = sorted(v for v in named if SAFE_VALUE.fullmatch(v))
+            categories[col] = {"values": named, "other_values": len(named) < len(n_stays)}
         report[table] = {
             "columns": {col: str(dtype) for col, dtype in df.dtypes.items()},
             "all_null_columns": [col for col in df.columns if df[col].isna().all()],
@@ -117,12 +115,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     config = load_config(PROJECT / args.config)
-    script = PROJECT / args.script
+    script = (PROJECT / args.script).resolve()
+    name = script.relative_to(PROJECT).as_posix()  # one spelling, whatever was typed
     digest = hashlib.sha256(script.read_bytes()).hexdigest()
-    if config["approved_scripts_only"] and not is_approved(args.script, digest):
+    if config["approved_scripts_only"] and not is_approved(name, digest):
         print(
-            f"not run: {args.script} is not approved. Read it, then:\n"
-            f"  shasum -a 256 {args.script} >> .claude/approved-scripts"
+            f"not run: {name} is not approved. Read it, then add this line to "
+            f".claude/approved-scripts:\n{digest}  {name}"
         )
         return 2
 
@@ -139,14 +138,14 @@ def main(argv=None):
         files = [release(bundle, f"results/{name}.csv", t) for name, t in results.items()]
         if any(f["status"] == "rejected" for f in files):
             status = "rejected by the gate"
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:  # a script must not exit past the bundle
         status = "failed"
-        files = [release(bundle, "error.json", error_report(exc, args.script))]
+        files = [release(bundle, "error.json", error_report(exc, name))]
     files.append(release(bundle, "schema_report.json", schema_report(config, tables)))
     manifest = {
         "status": status,
         "config": config["label"],
-        "script": args.script,
+        "script": name,
         "script_sha256": digest,
         "git_commit": git_commit(),
         "packages": {p: version(p) for p in PACKAGES},

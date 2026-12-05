@@ -109,7 +109,11 @@ def test_each_fault_alone(run, scratch, fault):
     site = build(scratch / fault, faults=(fault,))
     demo = results(run(DRAFT, "demo")[1])
     code, bundle, _ = run(DRAFT, site)
-    seen = "raises" if code else ("none" if results(bundle) == demo else "wrong counts")
+    seen = (
+        "raises"
+        if (bundle / "error.json").exists()
+        else ("none" if results(bundle) == demo else "wrong counts")
+    )
     assert seen == EFFECT[fault]
     assert results(run(FIXED, site)[1]) == demo
 
@@ -162,7 +166,10 @@ def test_bundle_holds_no_ids_timestamps_messages_or_raw_names(run, site_dir):
         assert not [i for i in ids if i in text]
         schema = json.loads((bundle / "schema_report.json").read_text())
         released = {
-            v.casefold() for t in schema.values() for c in t["categories"].values() for v in c
+            v.casefold()
+            for t in schema.values()
+            for c in t["categories"].values()
+            for v in c["values"]
         }
         for csv in (bundle / "results").glob("*.csv"):
             released |= set(pd.read_csv(csv, dtype=str).stack().str.casefold())

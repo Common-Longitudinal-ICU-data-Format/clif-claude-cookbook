@@ -20,10 +20,10 @@ TABLES = ("hospitalization", "respiratory_support")
 
 
 def mixed_case(t, rng, tz):
-    """Category values in mixed case: `IMV` becomes `Imv` or `imv` for a third of encounters."""
+    """Category values in mixed case: `IMV` becomes `Imv` or `imv` for two thirds of encounters."""
     rs, hosp = t["respiratory_support"], t["hospitalization"]
     ids = np.sort(rs["hospitalization_id"].unique())
-    chosen = np.array_split(rng.permutation(ids)[: len(ids) // 3], 2)
+    chosen = np.array_split(rng.permutation(ids)[: 2 * len(ids) // 3], 2)
     for style, chosen_ids in zip(("title", "lower"), chosen, strict=True):
         rows = rs["hospitalization_id"].isin(chosen_ids)
         rs.loc[rows, "device_category"] = getattr(rs.loc[rows, "device_category"].str, style)()
