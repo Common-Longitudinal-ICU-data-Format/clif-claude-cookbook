@@ -18,8 +18,8 @@ dev = ["pytest==9.2.0", "ruff==0.17.6"]
 
 [tool.uv]
 package = false
-# clifpy 2.1.0 calls a polars API that polars 2 removed
-constraint-dependencies = ["polars<2"]
+# clifpy 2.1.0 calls a polars API that polars 2 removed; pandas 2.3.3 warns under numpy 2.4+
+constraint-dependencies = ["polars<2", "numpy<2.4"]
 
 [tool.ruff]
 line-length = 100
