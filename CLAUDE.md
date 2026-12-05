@@ -1,0 +1,42 @@
+# CLIF Claude cookbook
+
+A short, public Claude cookbook co-built by the CLIF consortium and Anthropic (Nathan Eagle, Beneficial Deployments). Anthropic reviews it before publishing. Owner: Kaveri Chhikara. PI: Will Parker. The plan, gap map and open questions are in `PLAN.md`; read it before changing anything.
+
+## The recipe
+
+For any group whose patient data cannot leave their site:
+
+1. An agent builds and debugs an analysis on demo data in a common data model.
+2. The same code runs on real data behind the site's firewall. A human runs it; no agent is present.
+3. Only a gated bundle of aggregates and a sanitized run report comes back to the agent, which fixes what broke.
+4. Repeat until it runs clean on real data.
+
+CLIF and the clifpy demo data are the worked example. A short section carries the pattern to OMOP. The ETL-validation cookbook is out of scope.
+
+## Hard rules
+
+- **Demo data only.** No real patient data, PHI or site identifiers in code, outputs, logs, notebook outputs or commits. The "site" in the notebook is a fault-injected copy of the demo data.
+- **Open demo is not credentialed MIMIC.** The data here is the open-access MIMIC-IV demo in CLIF format (ODbL, 100 patients), as shipped in the clifpy wheel. Never send credentialed MIMIC or any real-derived data to the API.
+- **Aggregates only on the way back.** Everything returned to the agent passes the release gate in `PLAN.md` §5. Counts under the threshold are suppressed. The threshold is one config value, `min_cell`, default 11 until Will confirms.
+- **Reruns from a clean machine.** Pinned versions, committed `uv.lock`, documented setup, no step that depends on a local path or a private repo.
+- **Short.** A cookbook, not a manual: about 25 cells and 2,000 words of prose.
+- **No pushes or PRs without Kaveri's yes.** That includes this repo and every upstream repo named in the plan.
+
+## House format (anthropics/claude-cookbooks)
+
+- Agent runs go through the Claude Agent SDK in-process, loading this project's `CLAUDE.md` and `.claude/settings.json` with `setting_sources=["project"]`. No shelling out to `claude -p`, no screenshots.
+- Intro leads with the problem, then "By the end of this cookbook, you'll be able to:" with 2 to 4 bullets. Then `## Prerequisites`, `## Setup`.
+- `%%capture` on `%pip install`; `dotenv.load_dotenv()`; a `MODEL` constant holding a non-dated alias.
+- Explanatory text before every code cell. Notebook outputs are kept. It must run top to bottom with no error outputs.
+- Conclusion maps back to the objectives. Registry entry and `authors.yaml` entry go in the PR to Anthropic's repo.
+- ruff, line length 100.
+
+## Sources this builds on
+
+| Piece | Repo | Pin to |
+|---|---|---|
+| Demo data and analysis library | `clifpy` (PyPI 2.1.0, demo in the wheel) | exact version |
+| CLIF skill | `Common-Longitudinal-ICU-data-Format/skills` (`clif-icu@clif-skills`) | commit SHA |
+| Guard hooks | `Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo` `.claude/hooks/` | vendored copy, SHA noted |
+| Project layout | `Common-Longitudinal-ICU-data-Format/CLIF-Project-Template` | layout only |
+| Release check | `AartikSarma/clif-cloud-env`, `clifkit` branch | adapted, credited |
