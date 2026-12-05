@@ -1,0 +1,58 @@
+# Task: write `code/imv_episodes.py`
+
+Count invasive mechanical ventilation (IMV) episodes, how long they last, and in-hospital
+mortality by ventilation duration. Develop on the demo data. A person runs the same script at
+the site.
+
+## Interface
+
+The script defines `run(config) -> dict[str, Table]` and nothing runs at import. `config` is the
+parsed JSON config with `data_directory` already resolved to a folder of `clif_<table>.parquet`
+files, plus `timezone`. Split the work into three functions that `run` calls, so a failure
+reports its stage: `load_tables`, `build_episodes`, `summarize`.
+
+Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_episodes.py`.
+
+## Definitions
+
+- Tables: `hospitalization`, `respiratory_support`.
+- Fill device categories forward with `clifpy.process_resp_support_waterfall` (pass
+  `verbose=False`). It expects UTC timestamps and returns lower-case categories.
+- **Episode**: a run of consecutive IMV rows inside one hospitalization, which is one
+  `(hospitalization_id, device_cat_id)` group where `device_category` is `imv`. Its duration is
+  the last `recorded_dttm` minus the first, in hours.
+- **IMV hours** of a hospitalization: the sum of its episode durations.
+- **Duration band**: `<24 h`, `24 to 96 h`, `>96 h` of IMV hours.
+- **Hours to IMV**: first episode start minus `admission_dttm`.
+- **Died**: `discharge_category` is "Expired".
+
+## Output: two tables
+
+`imv_summary`, rows are independent metrics, count column `n`:
+
+| metric | n |
+|---|---|
+| hospitalizations | all hospitalizations |
+| hospitalizations_with_imv | those with at least one episode |
+| imv_episodes | episodes |
+| died_in_hospital | hospitalizations with IMV that died |
+
+`imv_by_duration`, one row per band, count columns `n_hospitalizations` and `n_died`:
+
+| duration_band | n_hospitalizations | n_died | pct_died | median_imv_hours | median_hours_to_imv |
+|---|---|---|---|---|---|
+
+`pct_died` depends on both counts. The medians depend on `n_hospitalizations`. Declare that in
+the `Table` so the gate blanks the right cells. Round derived values to one decimal.
+
+## Acceptance on the demo data
+
+| metric | n |
+|---|---|
+| hospitalizations | 310 |
+| hospitalizations_with_imv | 59 |
+| imv_episodes | 65 |
+| died_in_hospital | 13 |
+
+Bands hold 24, 15 and 20 hospitalizations. Every `n_died` cell is under 11, so the released file
+shows `<11` there and an empty `pct_died`. The run prints one status line and exits 0.
