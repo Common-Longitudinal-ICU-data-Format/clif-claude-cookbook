@@ -1,0 +1,8 @@
+{
+  "label": "demo",
+  "data_directory": "clifpy:demo",
+  "filetype": "parquet",
+  "timezone": "UTC",
+  "bundle_directory": "output/final_no_phi",
+  "approved_scripts_only": false
+}

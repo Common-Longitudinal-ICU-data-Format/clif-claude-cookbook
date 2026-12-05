@@ -1,0 +1,8 @@
+{
+  "label": "site",
+  "data_directory": "site_data",
+  "filetype": "parquet",
+  "timezone": "America/Chicago",
+  "bundle_directory": "return",
+  "approved_scripts_only": true
+}
