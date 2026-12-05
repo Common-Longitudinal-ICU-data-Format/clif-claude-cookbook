@@ -6,9 +6,10 @@ data" checklist in icu_project/CLAUDE.md, and is marked with a comment below.
 """
 
 import warnings
+from pathlib import Path
 
 import pandas as pd
-from clifpy import load_data, normalize_category_value, process_resp_support_waterfall
+from clifpy import normalize_category_value, process_resp_support_waterfall
 from utils.release import Table
 
 TABLES = ("hospitalization", "respiratory_support")
@@ -17,35 +18,41 @@ HOSP_COLUMNS = ["hospitalization_id", "admission_dttm", "discharge_dttm", "disch
 WINDOW_GRACE = pd.Timedelta(hours=24)  # charting runs a few hours past the discharge timestamp
 
 
+class DuplicateHospitalizationError(Exception):
+    """hospitalization_id is not unique after exact duplicates are dropped."""
+
+
 def load_table(config, table, columns=None):
-    # Timestamps with no zone: clifpy reads them as local time in the site's zone.
-    df = load_data(
-        table,
-        config["data_directory"],
-        config["filetype"],
-        columns=columns,
-        site_tz=config["timezone"],
-    )
+    path = Path(config["data_directory"]) / f"clif_{table}.{config['filetype']}"
+    df = pd.read_parquet(path, columns=columns)
     for col in df.columns[df.columns.str.endswith("_dttm")]:
+        if df[col].dt.tz is None:  # timestamps with no zone are local time in the site's zone
+            df[col] = df[col].dt.tz_localize(
+                config["timezone"], ambiguous=True, nonexistent="shift_forward"
+            )
         df[col] = df[col].dt.tz_convert("UTC")
     return df.drop_duplicates(ignore_index=True)  # exact duplicate rows
 
 
 def load_tables(config):
     hosp = load_table(config, "hospitalization", HOSP_COLUMNS)
+    if hosp["hospitalization_id"].duplicated().any():
+        raise DuplicateHospitalizationError
     resp = load_table(config, "respiratory_support")
-    # Rows filed under the wrong encounter: keep those near the admission window.
+    # Rows filed under the wrong encounter: keep those near the admission window. A missing
+    # bound leaves that side open.
     window = ["admission_dttm", "discharge_dttm"]
     resp = resp.merge(hosp[["hospitalization_id", *window]], on="hospitalization_id")
-    inside = resp["recorded_dttm"].between(
-        resp["admission_dttm"] - WINDOW_GRACE, resp["discharge_dttm"] + WINDOW_GRACE
-    )
+    after = resp["recorded_dttm"] >= resp["admission_dttm"] - WINDOW_GRACE
+    before = resp["recorded_dttm"] <= resp["discharge_dttm"] + WINDOW_GRACE
+    inside = (after | resp["admission_dttm"].isna()) & (before | resp["discharge_dttm"].isna())
     return hosp, resp[inside].drop(columns=window)
 
 
 def build_episodes(hosp, resp):
     """One row per IMV episode: a run of consecutive IMV rows inside one hospitalization."""
-    # Mixed-case categories: compare on the normalized value, never the raw string.
+    # Mixed-case or padded categories: compare on the normalized value, never the raw string.
+    resp = resp.assign(device_category=resp["device_category"].str.strip())
     is_imv = resp["device_category"].map(normalize_category_value) == "imv"
     vented = resp.loc[is_imv, "hospitalization_id"].unique()
     with warnings.catch_warnings():

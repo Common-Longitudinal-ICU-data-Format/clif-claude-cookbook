@@ -10,7 +10,7 @@ safe files. You never see a patient row, on the demo or anywhere else.
   `config/site.json` or `site_data/`. A hook blocks those calls; do not look for a way round it.
 - **No rows.** Never print a DataFrame or rows: no `.head()`, `.tail()`, `.sample()`, `.iloc[]`,
   `to_string()`. Work from `.shape`, `.dtypes`, `.columns`, counts and aggregates.
-- **Use the library.** Load tables and build respiratory-support episodes with `clifpy`. Do not
+- **Use the library.** Build respiratory-support episodes with `clifpy`. Do not
   re-implement what it already does.
 - **Results leave through the gate.** Return every result table as a `utils.release.Table` that
   names its count columns. Never write a CSV yourself. Do not edit `utils/release.py`,
@@ -34,7 +34,7 @@ and fix what it shows, then say what you changed and why.
 | On real data | Where it shows in the bundle | What to do |
 |---|---|---|
 | Category values in mixed case (`IMV`, `Imv`, `imv`) | `categories` lists the variants | Compare on `clifpy.normalize_category_value`, never on the raw string |
-| Timestamps stored as local time with no zone | a `*_dttm` dtype with no `UTC` | Load with `clifpy.load_data(..., site_tz=config["timezone"])`, then convert to UTC |
+| Timestamps stored as local time with no zone | a `*_dttm` dtype with no `UTC` | Localize a zone-less `*_dttm` to `config["timezone"]`, then convert every `*_dttm` to UTC |
 | Exact duplicate rows | `duplicate_rows` is not `0` | `drop_duplicates()` before anything else |
 | An optional column that is entirely null | listed in `all_null_columns` | Do not depend on it |
 | Rows filed under the wrong encounter | not visible in the schema | Keep rows within 24 hours of the admission window |

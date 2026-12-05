@@ -18,7 +18,8 @@ Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_e
 - Tables: `hospitalization`, `respiratory_support`.
 - Fill device categories forward with `clifpy.process_resp_support_waterfall` (pass
   `verbose=False`). It expects UTC timestamps and returns lower-case categories.
-- **Episode**: a run of consecutive IMV rows inside one hospitalization, which is one
+- **Episode**: a run of consecutive IMV rows inside one hospitalization (the waterfall carries
+  IMV forward, hour by hour, until the next documented device), which is one
   `(hospitalization_id, device_cat_id)` group where `device_category` is `imv`. Its duration is
   the last `recorded_dttm` minus the first, in hours.
 - **IMV hours** of a hospitalization: the sum of its episode durations.
