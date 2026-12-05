@@ -29,5 +29,7 @@ def test_five_faults_are_present(site_dir):
     assert rs["tracheostomy"].isna().all()  # null_optional_column
     assert rs["hospitalization_id"].nunique() == demo["hospitalization_id"].nunique() + 1
     late = rs.merge(hosp)  # rows_outside_admission
-    late = late["recorded_dttm"] > late["discharge_dttm"].dt.tz_localize(None) + pd.Timedelta(days=20)
+    late = late["recorded_dttm"] > late["discharge_dttm"].dt.tz_localize(None) + pd.Timedelta(
+        days=20
+    )
     assert late.sum() >= 24

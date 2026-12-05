@@ -23,8 +23,9 @@ def mixed_case(t, rng, tz):
     """Category values in mixed case: `IMV` becomes `Imv` or `imv` for a third of encounters."""
     rs, hosp = t["respiratory_support"], t["hospitalization"]
     ids = np.sort(rs["hospitalization_id"].unique())
-    for style, chosen in zip(("title", "lower"), np.split(rng.permutation(ids)[: len(ids) // 3], 2)):
-        rows = rs["hospitalization_id"].isin(chosen)
+    chosen = np.array_split(rng.permutation(ids)[: len(ids) // 3], 2)
+    for style, chosen_ids in zip(("title", "lower"), chosen, strict=True):
+        rows = rs["hospitalization_id"].isin(chosen_ids)
         rs.loc[rows, "device_category"] = getattr(rs.loc[rows, "device_category"].str, style)()
     rows = hosp.index[rng.random(len(hosp)) < 0.3]
     hosp.loc[rows, "discharge_category"] = hosp.loc[rows, "discharge_category"].str.lower()
@@ -65,8 +66,13 @@ def rows_outside_admission(t, rng, tz):
 # Order matters: the wrong-encounter rows are written in UTC before the zone is stripped.
 FAULTS = {
     f.__name__: f
-    for f in (mixed_case, rows_outside_admission, duplicate_rows, null_optional_column,
-              naive_local_time)
+    for f in (
+        mixed_case,
+        rows_outside_admission,
+        duplicate_rows,
+        null_optional_column,
+        naive_local_time,
+    )
 }
 
 
@@ -75,12 +81,14 @@ def build(out_dir, faults=tuple(FAULTS), seed=SEED, tz="America/Chicago"):
     demo = Path(_get_demo_data_path())
     t = {name: pd.read_parquet(demo / f"clif_{name}.parquet") for name in TABLES}
     rng = np.random.default_rng(seed)
-    for name in FAULTS:
+    for name, inject in FAULTS.items():
         if name in faults:
-            FAULTS[name](t, rng, tz)
+            inject(t, rng, tz)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, df in t.items():
+        for col in df.select_dtypes(["datetime", "datetimetz"]):
+            df[col] = df[col].dt.as_unit("us")  # the demo's precision; concat can widen it to ns
         df.to_parquet(out_dir / f"clif_{name}.parquet", index=False)
     return out_dir
 
