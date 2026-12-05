@@ -21,6 +21,7 @@ def run_hook(tool, tool_input, **env):
         input=json.dumps(event),
         capture_output=True,
         text=True,
+        check=False,
         env={**clean, "CLAUDE_PROJECT_DIR": str(PROJECT), **env},
     )
     assert p.returncode in (0, 2), p.stderr
@@ -42,7 +43,10 @@ ALLOWED = [
     ("Read", {"file_path": "config/demo.json"}),
     ("Read", {"file_path": "return/manifest.json"}),
     ("Bash", {"command": "uv run run_at_site.py --config config/demo.json"}),
-    ("Bash", {"command": "python -c 'print(df.shape, df.dtypes, df.device_category.value_counts())'"}),
+    (
+        "Bash",
+        {"command": "python -c 'print(df.shape, df.dtypes, df.device_category.value_counts())'"},
+    ),
 ]
 
 
@@ -58,6 +62,11 @@ def test_allows(tool, tool_input):
 
 
 def test_fails_closed_on_bad_input():
-    p = subprocess.run([sys.executable, "-I", str(HOOK)], input="not json", capture_output=True,
-                       text=True)
+    p = subprocess.run(
+        [sys.executable, "-I", str(HOOK)],
+        input="not json",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert p.returncode == 2

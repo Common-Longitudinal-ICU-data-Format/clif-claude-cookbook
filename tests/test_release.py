@@ -26,23 +26,45 @@ def test_rule1_only_tables_and_json(tmp_path):
     ok = release(tmp_path, "results/t.csv", Table(bands([20, 30]), counts=["n"]))
     assert ok["status"] == "released" and (tmp_path / "results/t.csv").exists()
     assert release(tmp_path, "notes.json", {"status": "ok"})["status"] == "released"
-    for name, content in [("t.parquet", Table(bands([20, 30]), counts=["n"])),
-                          ("rows.csv", bands([20, 30])), ("log.txt", "text"), ("t.csv", {"a": 1})]:
+    for name, content in [
+        ("t.parquet", Table(bands([20, 30]), counts=["n"])),
+        ("rows.csv", bands([20, 30])),
+        ("log.txt", "text"),
+        ("t.csv", {"a": 1}),
+    ]:
         record = release(tmp_path, name, content)
         assert (record["status"], record["rule"]) == ("rejected", 1)
         assert not (tmp_path / name).exists()
 
 
 # Rule 2: no identifiers or timestamps, by column name or by value.
-@pytest.mark.parametrize("column", ["hospitalization_id", "MRN", "admission_dttm", "birth_date",
-                                    "zip", "device_name", "10001217", "2110-01-01"])
+@pytest.mark.parametrize(
+    "column",
+    [
+        "hospitalization_id",
+        "MRN",
+        "admission_dttm",
+        "birth_date",
+        "zip",
+        "device_name",
+        "10001217",
+        "2110-01-01",
+    ],
+)
 def test_rule2_rejects_identifier_and_date_column_names(column):
     assert rejected_rule(bands([20, 30]).rename(columns={"band": column})) == 2
 
 
-@pytest.mark.parametrize("values", [["2110-04-11", "2110-04-12"], ["4/11/2110", "x"],
-                                    ["a 03:15:00", "b"], ["10001217", "10002428"],
-                                    list(pd.to_datetime(["2110-04-11", "2110-04-12"]))])
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["2110-04-11", "2110-04-12"],
+        ["4/11/2110", "x"],
+        ["a 03:15:00", "b"],
+        ["10001217", "10002428"],
+        list(pd.to_datetime(["2110-04-11", "2110-04-12"])),
+    ],
+)
 def test_rule2_rejects_values_that_look_like_dates_or_ids(values):
     assert rejected_rule(pd.DataFrame({"group": values, "n": [20, 30]})) == 2
 
@@ -71,8 +93,12 @@ def test_rule4_suppresses_small_counts_and_blanks_derived_values():
 
 
 def test_rule4_derived_values_follow_the_count_they_depend_on():
-    df = bands([24, 15, 20], n_died=[3, 2, 12], pct_died=[12.5, 13.3, 60.0], median_hours=[6, 58, 162])
-    table = Table(df, counts=["n", "n_died"], derived={"pct_died": ["n", "n_died"], "median_hours": ["n"]})
+    df = bands(
+        [24, 15, 20], n_died=[3, 2, 12], pct_died=[12.5, 13.3, 60.0], median_hours=[6, 58, 162]
+    )
+    table = Table(
+        df, counts=["n", "n_died"], derived={"pct_died": ["n", "n_died"], "median_hours": ["n"]}
+    )
     out, n = release_table(table)
     assert out["n_died"].tolist() == ["<11", "<11", "12"]
     assert out["pct_died"].tolist() == ["", "", "60.0"]
@@ -81,8 +107,11 @@ def test_rule4_derived_values_follow_the_count_they_depend_on():
 
 
 def test_rule4_threshold_and_zero_rule_are_policy():
-    out, _ = release_table(Table(bands([0, 9, 10, 40]), counts=["n"], partition=False),
-                           min_cell=10, suppress_zeros=True)
+    out, _ = release_table(
+        Table(bands([0, 9, 10, 40]), counts=["n"], partition=False),
+        min_cell=10,
+        suppress_zeros=True,
+    )
     assert out["n"].tolist() == ["<10", "<10", "10", "40"]
 
 
@@ -124,19 +153,31 @@ def test_rule7_rejects_tables_over_200_rows():
 def test_rejection_names_the_rule_and_never_the_data(tmp_path):
     df = pd.DataFrame({"hospitalization_id": ["H-secret-1", "H-secret-2"], "n": [1, 1]})
     record = release(tmp_path, "results/rows.csv", Table(df, counts=["n"]))
-    assert record == {"file": "results/rows.csv", "status": "rejected", "rule": 2,
-                      "reason": "identifier or timestamp"}
+    assert record == {
+        "file": "results/rows.csv",
+        "status": "rejected",
+        "rule": 2,
+        "reason": "identifier or timestamp",
+    }
     assert not (tmp_path / "results").exists()
 
 
 def test_verify_bundle_rechecks_what_arrived(tmp_path):
-    files = [release(tmp_path, "results/t.csv", Table(bands([5, 20, 30, 22]), counts=["n"])),
-             release(tmp_path, "schema_report.json", {"tables": {}})]
+    files = [
+        release(tmp_path, "results/t.csv", Table(bands([5, 20, 30, 22]), counts=["n"])),
+        release(tmp_path, "schema_report.json", {"tables": {}}),
+    ]
     release(tmp_path, "manifest.json", {"status": "ok", "min_cell": 11, "files": files})
-    assert verify_bundle(tmp_path) == {"manifest.json": "ok", "results/t.csv": "ok",
-                                       "schema_report.json": "ok"}
+    assert verify_bundle(tmp_path) == {
+        "manifest.json": "ok",
+        "results/t.csv": "ok",
+        "schema_report.json": "ok",
+    }
 
-    assert verify_bundle(tmp_path, min_cell=25)["results/t.csv"] == "rule 4: small count not suppressed"
+    assert (
+        verify_bundle(tmp_path, min_cell=25)["results/t.csv"]
+        == "rule 4: small count not suppressed"
+    )
 
     (tmp_path / "results/t.csv").write_text("band,n\nb0,5\nb1,20\n")  # tampered after release
     (tmp_path / "results/rows.parquet").write_bytes(b"PAR1")

@@ -27,13 +27,21 @@ import pandas as pd
 
 POLICY = json.loads((Path(__file__).resolve().parents[1] / "config" / "policy.json").read_text())
 MAX_ROWS = 200
-RULES = {1: "file type", 2: "identifier or timestamp", 3: "no count column",
-         4: "small count not suppressed", 5: "minimum or maximum", 6: "complementary suppression not possible", 7: "over 200 rows"}
+RULES = {
+    1: "file type",
+    2: "identifier or timestamp",
+    3: "no count column",
+    4: "small count not suppressed",
+    5: "minimum or maximum",
+    6: "complementary suppression not possible",
+    7: "over 200 rows",
+}
 
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _IDENTIFYING = re.compile(
-    r"(^|_)(id|ids|mrn|dttm|date|datetime|timestamp|dob|zip|zipcode|name)(_|$)", re.I)
-_EXTREME = re.compile(r"(^|_)(min|max|minimum|maximum|range)(_|$)", re.I)
+    r"(^|_)(id|ids|mrn|dttm|date|datetime|timestamp|dob|zip|zipcode|name)(_|$)", re.IGNORECASE
+)
+_EXTREME = re.compile(r"(^|_)(min|max|minimum|maximum|range)(_|$)", re.IGNORECASE)
 _DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}:\d{2}:\d{2}")
 _DATE_OR_ID = re.compile(_DATE.pattern + r"|\d{6,}")
 
@@ -82,11 +90,12 @@ def _check_shape(df):
             raise Rejected(5)
     for col in df.columns:
         if pd.api.types.is_datetime64_any_dtype(df[col]) or pd.api.types.is_timedelta64_dtype(
-                df[col]):
+            df[col]
+        ):
             raise Rejected(2)
-        if not pd.api.types.is_numeric_dtype(df[col]):
-            if df[col].dropna().astype(str).str.contains(_DATE_OR_ID).any():
-                raise Rejected(2)
+        labels = df[col].dropna().astype(str)
+        if not pd.api.types.is_numeric_dtype(df[col]) and labels.str.contains(_DATE_OR_ID).any():
+            raise Rejected(2)
 
 
 def release_table(table, min_cell=None, suppress_zeros=None):
@@ -96,8 +105,12 @@ def release_table(table, min_cell=None, suppress_zeros=None):
     if not counts or any(c not in df.columns for c in counts):
         raise Rejected(3)
     for c in counts:
-        if not pd.api.types.is_numeric_dtype(df[c]) or df[c].isna().any() or (
-                df[c] % 1 != 0).any() or (df[c] < 0).any():
+        if (
+            not pd.api.types.is_numeric_dtype(df[c])
+            or df[c].isna().any()
+            or (df[c] % 1 != 0).any()
+            or (df[c] < 0).any()
+        ):
             raise Rejected(3)
 
     shown = {c: df[c].map(lambda n: suppress(n, min_cell, suppress_zeros)) for c in counts}

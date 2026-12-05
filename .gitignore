@@ -8,6 +8,8 @@ __pycache__/
 .ipynb_checkpoints/
 # session files; icu_project/.claude/ is part of the cookbook and is tracked
 /.claude/
+# a reader's own approvals are local state
+icu_project/.claude/approved-scripts
 # row-level data and site-side outputs never enter git
 icu_project/site_data/
 icu_project/output/

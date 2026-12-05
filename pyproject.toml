@@ -23,6 +23,10 @@ constraint-dependencies = ["polars<2", "numpy<2.4"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["icu_project/.claude/hooks"]  # vendored, kept close to its source
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
