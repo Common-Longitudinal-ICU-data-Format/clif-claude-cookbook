@@ -42,21 +42,24 @@ ventilation duration, on the [CLIF](https://clif-icu.com) format with
 ```bash
 uv sync
 uv run pytest
-uv run jupyter lab sensitive_data_analysis.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analysis.ipynb
 ```
 
-Everything except the agent cells runs without an API key. The agent cells need
-`ANTHROPIC_API_KEY` in a `.env` file.
+Every cell runs without an API key: the four agent cells print that they were skipped, and a
+committed reference copy of the agent's code stands in. With `ANTHROPIC_API_KEY` in a `.env`
+file, the agent writes and fixes the code itself.
 
 ## What is in here
 
 | Path | What it is |
 |---|---|
 | `sensitive_data_analysis.ipynb` | The cookbook. |
-| `icu_project/` | The agent's working directory: project rules, task, configs, hooks, code. |
+| `icu_project/` | The agent's working directory: rules, task, configs, settings and hook. |
 | `icu_project/utils/release.py` | The release gate. Every file in the return bundle passes through it. |
 | `icu_project/run_at_site.py` | The one command a person runs on the site data. |
 | `icu_project/make_site_data.py` | Builds the stand-in "site": the demo data with five seeded faults. |
+| `icu_project/config/policy.json` | The suppression threshold (`min_cell`) and the zero rule, in one place. |
+| `reference/` | The agent's code as committed reference copies: the first draft and the fix. |
 | `tests/` | Tests for the gate, the hook, the site builder and both run paths. |
 
 ## Data
@@ -74,9 +77,11 @@ Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-e
 
 - Guard hook: vendored from
   [`clif-sensitive-data-demo`](https://github.com/Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo)
-  `.claude/hooks/no-row-dumps.py` at commit `9732ded`, with the changes listed in the file header.
+  `.claude/hooks/no-row-dumps.py` at commit `9732ded43e80e3b1e442cebd2c024f48a648aafa`, as
+  `icu_project/.claude/hooks/no_row_dumps.py`, with the changes listed in the file header.
 - Project layout: [`CLIF-Project-Template`](https://github.com/Common-Longitudinal-ICU-data-Format/CLIF-Project-Template).
-- Domain skill: [`clif-icu`](https://github.com/Common-Longitudinal-ICU-data-Format/skills).
+- Domain skill: [`clif-icu`](https://github.com/Common-Longitudinal-ICU-data-Format/skills), pinned in the
+  notebook to commit `a3c4281`.
 
 ## License
 

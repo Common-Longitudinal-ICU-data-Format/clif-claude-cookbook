@@ -16,3 +16,5 @@ icu_project/site_data/
 icu_project/output/
 icu_project/return/
 *.parquet
+# the pinned CLIF skill, cloned by the notebook when an API key is present
+clif-skills/
