@@ -1,0 +1,15 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+# session files; icu_project/.claude/ is part of the cookbook and is tracked
+/.claude/
+# row-level data and site-side outputs never enter git
+icu_project/site_data/
+icu_project/output/
+icu_project/return/
+*.parquet
