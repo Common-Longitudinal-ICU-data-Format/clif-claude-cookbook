@@ -13,23 +13,7 @@ seeing a patient row:
    with no data values in it.
 4. The agent reads the bundle, fixes what broke, and the loop repeats until the run is clean.
 
-```mermaid
-flowchart LR
-    subgraph A["Zone 1: agent side"]
-        agent["Claude agent<br/>skill + hooks"] --> code["analysis code"]
-        demo[("open demo data")] --> agent
-    end
-    subgraph B["Zone 2: behind the firewall"]
-        human["a person runs<br/>run_at_site.py"] --> gate{"release gate"}
-        site[("site data")] --> human
-    end
-    subgraph C["Zone 3: the way back"]
-        bundle["return bundle<br/>aggregates, schema report,<br/>sanitized error"]
-    end
-    code -- "code only" --> human
-    gate -- "passes the rules" --> bundle
-    bundle -- "a person reads it,<br/>then copies it" --> agent
-```
+![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only gated aggregates come back.](images/loop.png)
 
 Code crosses to the data. Data never crosses to the model.
 
