@@ -42,12 +42,15 @@ ventilation duration, on the [CLIF](https://clif-icu.com) format with
 ```bash
 uv sync
 uv run pytest
-uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analysis.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analysis.ipynb \
+  --ClearMetadataPreprocessor.enabled=True --ClearMetadataPreprocessor.clear_notebook_metadata=False
 ```
 
 Every cell runs without an API key: the four agent cells print that they were skipped, and a
 committed reference copy of the agent's code stands in. With `ANTHROPIC_API_KEY` in a `.env`
-file, the agent writes and fixes the code itself.
+file, the agent writes and fixes the code itself, in a temporary copy of `icu_project/`, with its
+shell in an OS sandbox (on Linux this needs `bubblewrap` and `socat`). The two flags keep run
+timings out of the committed notebook.
 
 ## What is in here
 
@@ -79,6 +82,9 @@ Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-e
   [`clif-sensitive-data-demo`](https://github.com/Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo)
   `.claude/hooks/no-row-dumps.py` at commit `9732ded43e80e3b1e442cebd2c024f48a648aafa`, as
   `icu_project/.claude/hooks/no_row_dumps.py`, with the changes listed in the file header.
+- Release gate: adapted from the release check on the `clifkit` branch of
+  [`clif-cloud-env`](https://github.com/AartikSarma/clif-cloud-env) (suppression with blanked
+  derived values, identifier and date rejection, a manifest with checksums).
 - Project layout: [`CLIF-Project-Template`](https://github.com/Common-Longitudinal-ICU-data-Format/CLIF-Project-Template).
 - Domain skill: [`clif-icu`](https://github.com/Common-Longitudinal-ICU-data-Format/skills), pinned in the
   notebook to commit `a3c4281`.
