@@ -41,6 +41,8 @@
   <text class="l" x="808" y="210" style="fill:#4b5563;text-anchor:start">CODE ONLY</text>
   <rect x="816" y="289" width="82" height="16" rx="8" fill="#f9fafb"/>
   <text class="l" x="822" y="300" style="fill:#8B1538;text-anchor:start">AGGREGATES</text>
+  <rect x="606" y="245" width="124" height="16" rx="8" fill="#f9fafb"/>
+  <text class="l" x="668" y="256" style="fill:#8B1538;text-anchor:middle">READ BY A PERSON</text>
   <rect x="318" y="225" width="96" height="16" rx="8" fill="#f9fafb"/>
   <text class="l" x="408" y="236" style="fill:#111827;text-anchor:end">ROWS BLOCKED</text>
   <rect x="64" y="96" width="200" height="64" rx="12" fill="#ffffff" stroke="#e5e7eb" filter="url(#shadow)"/>
@@ -67,7 +69,7 @@
   <rect x="286" y="392.0" width="32" height="32" rx="8" fill="#f5e8ec"/>
   <g transform="translate(293 399.0) scale(0.75)" fill="none" stroke="#8B1538" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <polyline points="16 11 18 13 22 9" /></g>
   <text class="t" x="330" y="405.0" style="fill:#111827">A person runs it</text>
-  <text class="s" x="330" y="422.0" style="fill:#4b5563">approves run_at_site.py</text>
+  <text class="s" x="330" y="422.0" style="fill:#4b5563">approved script only</text>
   <rect x="492" y="376" width="196" height="64" rx="12" fill="#ffffff" stroke="#8B1538" stroke-width="1.5" filter="url(#shadow)"/>
   <rect x="506" y="392.0" width="32" height="32" rx="8" fill="#8B1538"/>
   <g transform="translate(513 399.0) scale(0.75)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></g>

@@ -13,7 +13,7 @@ seeing a patient row:
    with no data values in it.
 4. The agent reads the bundle, fixes what broke, and the loop repeats until the run is clean.
 
-![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only gated aggregates come back.](images/loop.png)
+![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only gated aggregates come back, read by a person first.](images/loop.png)
 
 Code crosses to the data. Data never crosses to the model.
 
@@ -36,8 +36,6 @@ ventilation duration, on the [CLIF](https://clif-icu.com) format with
 - Optional: an `ANTHROPIC_API_KEY` for the four agent cells (see below).
 
 ## Run it
-
-Install, run the tests, then execute the notebook:
 
 ```bash
 uv sync
