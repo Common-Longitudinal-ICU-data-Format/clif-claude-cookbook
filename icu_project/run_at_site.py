@@ -10,8 +10,10 @@ file in the bundle goes through the release gate (utils/release.py):
     error.json           on failure: exception class, stage, and line numbers in project code
     manifest.json        script hash, versions, status, threshold, and a checksum per file
 
-The exception message is never written, because messages quote data values. Nothing the script
-prints reaches the terminal. Read the bundle before you copy it to the agent's side.
+The exception message is never written, because messages quote data values. What the script
+prints through Python is swallowed; a script can still write to the terminal at the OS level, so
+copy the bundle, not the terminal. These checks catch mistakes, not a hostile script: reading the
+script before approving it is the control for that. Read the bundle before you copy it.
 """
 
 import argparse
@@ -34,7 +36,7 @@ from utils.release import POLICY, release, suppress
 
 PROJECT = Path(__file__).resolve().parent
 APPROVED = PROJECT / ".claude" / "approved-scripts"  # written by a person, never by the agent
-PACKAGES = ("clifpy", "pandas", "numpy", "duckdb")
+PACKAGES = ("clifpy", "pandas", "numpy")
 SAFE_VALUE = re.compile(r"[A-Za-z][A-Za-z0-9 _/&().,+-]{0,60}")
 
 
@@ -103,7 +105,11 @@ def error_report(exc, script):
 
 def git_commit():
     out = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=PROJECT, capture_output=True, text=True, check=False
+        ["git", "rev-parse", "HEAD"],  # noqa: S607 - git from the person's PATH, fixed arguments
+        cwd=PROJECT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     return out.stdout.strip() or None
 
@@ -116,6 +122,11 @@ def main(argv=None):
 
     config = load_config(PROJECT / args.config)
     script = (PROJECT / args.script).resolve()
+    if not script.is_relative_to(PROJECT):
+        print(
+            f"not run: the script must be inside {PROJECT.name}/, so its hash and lines are known"
+        )
+        return 2
     name = script.relative_to(PROJECT).as_posix()  # one spelling, whatever was typed
     digest = hashlib.sha256(script.read_bytes()).hexdigest()
     if config["approved_scripts_only"] and not is_approved(name, digest):
@@ -133,15 +144,20 @@ def main(argv=None):
             spec = importlib.util.spec_from_file_location("analysis", script)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            tables = module.TABLES
+            tables = tuple(module.TABLES)
             results = module.run(config)
         files = [release(bundle, f"results/{name}.csv", t) for name, t in results.items()]
         if any(f["status"] == "rejected" for f in files):
             status = "rejected by the gate"
     except (Exception, SystemExit) as exc:  # a script must not exit past the bundle
         status = "failed"
+        shutil.rmtree(bundle, ignore_errors=True)  # no result written before the failure stays
         files = [release(bundle, "error.json", error_report(exc, name))]
-    files.append(release(bundle, "schema_report.json", schema_report(config, tables)))
+    try:
+        schema = schema_report(config, tables)
+    except Exception:  # structure only, and never at the cost of the bundle
+        schema = {"schema_report": "could not be built"}
+    files.append(release(bundle, "schema_report.json", schema))
     manifest = {
         "status": status,
         "config": config["label"],
@@ -154,7 +170,11 @@ def main(argv=None):
         "cells_suppressed": sum(f.get("cells_suppressed", 0) for f in files),
         "files": files,
     }
-    release(bundle, "manifest.json", manifest)
+    record = release(bundle, "manifest.json", manifest)
+    if record["status"] != "released":
+        shutil.rmtree(bundle, ignore_errors=True)
+        print(f"not returned: the gate rejected the manifest ({record['reason']}); bundle removed")
+        return 3
     print(f"{status}: {len(files) + 1} files written to {config['bundle_directory']}/")
     return 0 if status == "ok" else 1
 

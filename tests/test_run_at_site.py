@@ -99,7 +99,7 @@ EFFECT = {
     "mixed_case": "wrong counts",
     "rows_outside_admission": "wrong counts",
     "naive_local_time": "raises",
-    "duplicate_rows": "none",
+    "duplicate_rows": "wrong counts",
     "null_optional_column": "none",
 }
 
@@ -176,3 +176,54 @@ def test_bundle_holds_no_ids_timestamps_messages_or_raw_names(run, site_dir):
         assert not released & (names - categories)
         assert not re.search(r"\d{4}-\d{2}-\d{2}|\d{2}:\d{2}:\d{2}", text)
         assert str(_get_demo_data_path()) not in text and str(PROJECT) not in text
+
+
+TINY = """
+import pandas as pd
+from utils.release import Table
+
+TABLES = {tables}
+
+
+def run(config):
+    good = Table(pd.DataFrame({{"g": ["a", "b"], "n": [3, 40]}}), counts=["n"], partition=False)
+    return {{"counts": good, "broken": {second}}}
+"""
+
+
+def tiny(scratch, tables='("hospitalization",)', second="good"):
+    (scratch / "tiny.py").write_text(TINY.format(tables=tables, second=second))
+    return "output/test_tmp/tiny.py"
+
+
+def test_a_broken_tables_value_still_returns_a_bundle_with_a_manifest(run, scratch):
+    code, bundle, _ = run(tiny(scratch, tables="5"), "demo")
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    assert code == 1 and manifest["status"] == "failed"
+    assert verify_bundle(bundle)["manifest.json"] == "ok"
+
+
+def test_a_manifest_the_gate_rejects_is_a_loud_failure(run, scratch, monkeypatch):
+    original = run_at_site.load_config
+
+    def dated_label(path):
+        config = original(path)
+        config["label"] = "site 2999-01-01"
+        return config
+
+    monkeypatch.setattr(run_at_site, "load_config", dated_label)
+    code, bundle, out = run(tiny(scratch), "demo")
+    assert code == 3 and "manifest" in out
+    assert not bundle.exists()
+
+
+def test_a_script_outside_the_project_is_refused_cleanly(capsys):
+    outside = REFERENCE / "imv_episodes.py"
+    assert run_at_site.main(["--config", "config/demo.json", "--script", str(outside)]) == 2
+    assert "inside" in capsys.readouterr().out
+
+
+def test_a_failure_after_one_table_is_written_leaves_no_unlisted_file(run, scratch):
+    code, bundle, _ = run(tiny(scratch, second='Table("not a frame", counts=["n"])'), "demo")
+    assert code == 1 and not (bundle / "results").exists()
+    assert set(verify_bundle(bundle).values()) == {"ok"}
