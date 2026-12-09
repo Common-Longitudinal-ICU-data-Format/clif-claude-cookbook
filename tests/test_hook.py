@@ -16,7 +16,7 @@ def run_hook(tool, tool_input, **env):
     """Return (blocked, reason) for one tool call."""
     event = {"tool_name": tool, "tool_input": tool_input, "cwd": str(PROJECT)}
     clean = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "CLIF_"))}
-    p = subprocess.run(
+    p = subprocess.run(  # noqa: S603 - the hook under test
         [sys.executable, "-I", str(HOOK)],
         input=json.dumps(event),
         capture_output=True,
@@ -62,7 +62,7 @@ def test_allows(tool, tool_input):
 
 
 def test_fails_closed_on_bad_input():
-    p = subprocess.run(
+    p = subprocess.run(  # noqa: S603 - the hook under test
         [sys.executable, "-I", str(HOOK)],
         input="not json",
         capture_output=True,
