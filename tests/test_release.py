@@ -1,6 +1,7 @@
 """The release gate, one rule at a time, on small synthetic tables (PLAN.md section 5)."""
 
 import json
+import warnings
 
 import pandas as pd
 import pytest
@@ -85,7 +86,8 @@ def test_rule3_requires_a_declared_count_column():
 # Rule 4: primary suppression, and every value derived from a hidden count is blanked.
 def test_rule4_suppresses_small_counts_and_blanks_derived_values():
     df = bands([0, 1, 10, 11, 500], pct=[0.0, 0.2, 1.9, 2.1, 95.8], median=[None, 3, 4, 5, 6])
-    out, n = release_table(Table(df, counts=["n"], partition=False))
+    derived = {"pct": ["n"], "median": ["n"]}
+    out, n = release_table(Table(df, counts=["n"], derived=derived, partition=False))
     assert out["n"].tolist() == ["0", "<11", "<11", "11", "500"]
     assert out["pct"].tolist() == ["0.0", "", "", "2.1", "95.8"]
     assert out["median"].tolist() == ["", "", "", "5.0", "6.0"]
@@ -127,7 +129,7 @@ def test_rule5_rejects_minimum_and_maximum_columns(column):
 # Rule 6: complementary suppression, so a hidden count cannot be found by subtraction.
 def test_rule6_one_hidden_cell_takes_the_next_smallest_with_it():
     df = bands([5, 20, 30, 45], pct=[5.0, 20.0, 30.0, 45.0])  # a released total of 100 gives 5 away
-    out, n = release_table(Table(df, counts=["n"]))
+    out, n = release_table(Table(df, counts=["n"], derived={"pct": ["n"]}))
     assert out["n"].tolist() == ["<11", "suppressed", "30", "45"]
     assert out["pct"].tolist() == ["", "", "30.0", "45.0"]
     assert n == 2
@@ -213,7 +215,7 @@ def test_rule2_rejects_more_date_and_id_shapes_in_labels(label):
     assert rejected_rule(pd.DataFrame({"group": [label, "x"], "n": [20, 30]})) == 2
 
 
-@pytest.mark.parametrize("name", ["results/../../x.csv", "/tmp/x.csv", "results/Jane Doe.csv"])
+@pytest.mark.parametrize("name", ["results/../../x.csv", "/tmp/x.csv", "results/Jane Doe.csv"])  # noqa: S108
 def test_rule1_rejects_file_names_that_carry_a_path_or_text(tmp_path, name):
     record = release(tmp_path / "bundle", name, Table(bands([20, 30]), counts=["n"]))
     assert record == {
@@ -223,3 +225,51 @@ def test_rule1_rejects_file_names_that_carry_a_path_or_text(tmp_path, name):
         "reason": "file type",
     }
     assert not list(tmp_path.rglob("*.csv"))
+
+
+@pytest.mark.parametrize("values", [[4.0, 3.0], [48.5, 30.2]])
+def test_rule3_rejects_any_undeclared_number_whatever_its_values(values):
+    assert rejected_rule(bands([20, 30], hours=values)) == 3
+
+
+def test_rule3_rejects_a_boolean_column():
+    assert rejected_rule(bands([20, 30], any_death=[True, False])) == 3
+
+
+def test_rule3_rejects_a_whole_number_column_even_when_declared_derived():
+    assert rejected_rule(bands([20, 30], died=[3, 4]), derived={"died": ["n"]}) == 3
+
+
+def test_rule4_blanks_a_derived_column_stored_as_text():
+    df = bands([5, 40], pct=["5.0%", "40.0%"])
+    out, _ = release_table(Table(df, counts=["n"], derived={"pct": ["n"]}, partition=False))
+    assert out["pct"].tolist() == ["", "40.0%"]
+
+
+@pytest.mark.parametrize(
+    "derived", [{"pct": []}, {"pct": ["missing"]}, {"nope": ["n"]}, {"pct": "n"}, "pct"]
+)
+def test_rule3_rejects_a_bad_derived_declaration(derived):
+    assert rejected_rule(bands([20, 30], pct=[40.1, 59.9]), derived=derived) == 3
+
+
+def test_rule6_repeats_until_no_line_has_a_single_hidden_cell():
+    df = pd.DataFrame(
+        {"g": ["a", "b", "c"], "x": [5, 30, 40], "y": [20, 25, 35], "z": [30, 12, 50]}
+    )
+    out, _ = release_table(Table(df, counts=["x", "y", "z"]))
+    hidden = out[["x", "y", "z"]].isin(["<11", "suppressed"])
+    assert all(hidden[c].sum() != 1 for c in ["x", "y", "z"])
+    assert all(hidden.loc[i].sum() != 1 for i in hidden.index)
+
+
+def test_suppression_raises_no_dtype_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        df = bands([40, 50], n_died=[4, 20], n_alive=[36, 30])
+        release_table(Table(df, counts=["n", "n_died", "n_alive"], partition=False))
+
+
+@pytest.mark.parametrize("name", ["results/died_17.csv", "results/t2.csv"])
+def test_rule1_rejects_digits_in_file_names(tmp_path, name):
+    assert release(tmp_path, name, Table(bands([20, 30]), counts=["n"]))["rule"] == 1
