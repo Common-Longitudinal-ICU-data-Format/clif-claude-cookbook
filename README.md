@@ -21,7 +21,23 @@ The worked example counts invasive mechanical ventilation episodes and in-hospit
 ventilation duration, on the [CLIF](https://clif-icu.com) format with
 [clifpy](https://pypi.org/project/clifpy/). A short section carries the pattern to OMOP.
 
+## What you'll learn
+
+- Confine an agent to demo data with project rules, deny rules and a fail-closed hook, and prove
+  that the guardrails hold.
+- Run agent-written code on data the agent cannot see, and return only a gated bundle of
+  aggregates and a sanitized run report.
+- Close the loop: have the agent fix a failed run from the bundle alone.
+- Carry the pattern to another common data model.
+
+## Prerequisites
+
+- Python 3.11 to 3.13 and [uv](https://docs.astral.sh/uv/).
+- Optional: an `ANTHROPIC_API_KEY` for the four agent cells (see below).
+
 ## Run it
+
+Install, run the tests, then execute the notebook:
 
 ```bash
 uv sync
