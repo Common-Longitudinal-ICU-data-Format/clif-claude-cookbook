@@ -1,6 +1,17 @@
 # Plan: CLIF Claude cookbook
 
-Drafted 2026-12-04. Nothing is built yet. Every claim about another repo below comes from reading it on this date; nothing in those repos was run.
+Drafted 2026-12-04. Every claim about another repo below comes from reading it on this date; nothing in those repos was run.
+
+**Status, 2026-12-08.** Everything in §3 is built.
+
+- **Keyed run.** The committed notebook is a keyed run (about 3 minutes, $0.50) on the open demo. The `clif-icu` plugin loads through the SDK (risk 2 closed), and the planted site read and row dump are blocked. From the bundle, the agent fixed the four faults it shows; the wrong-encounter window was already in its first draft. The site rerun matched the demo. Two runs so far: too few to judge stability (risk 4). Question 9 is still open.
+- **Where the build departs from this plan** (the code is right):
+  - The schema report names category values without counts (§5 said counts).
+  - A person writes the approved-scripts list, and the agent is blocked from it, by the deny rule and the OS sandbox (§5 flow step 1).
+  - A manifest the gate rejects removes the bundle and exits 3 (§5 flow step 3 said the bundle is always written).
+  - The duplicates fault also duplicates three ventilated hospitalizations (§3).
+  - The agent runs in a temporary copy of `icu_project/`.
+- **Before the PR to Anthropic:** registry, `authors.yaml` and `claude_agent_sdk/README.md` entries. Leave this file, the root `CLAUDE.md`, `pyproject.toml`, `uv.lock` and `tests/` out unless Nathan says otherwise.
 
 ## 1. What already exists, in one paragraph
 
