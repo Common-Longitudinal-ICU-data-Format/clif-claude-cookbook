@@ -6,17 +6,19 @@ named in the manifest by rule number only, never by its contents.
   1. File types      CSV (from a Table) and JSON (from a dict) only.
   2. No identifiers  No column named like an ID, MRN, date, timestamp, ZIP or raw `*_name`, and no
                      label that looks like a date, a time or a long number.
-  3. Count required  Every table declares its count columns. No count, no release, and every
-                     whole-number column must be declared.
+  3. Declared        Every table declares its count columns, and every other number as derived
+                     from named counts. An undeclared number, or a whole-number column that is
+                     not a count, is rejected.
   4. Suppression     A count from 1 to min_cell - 1 becomes `<min_cell`, and every value derived
                      from it in that row is blanked.
   5. No extremes     Minimum, maximum and range columns are never released.
   6. Complementary   If a count column, or a row of three or more counts, has exactly one hidden
                      cell, the next-smallest cell is hidden too, so the first cannot be found by
-                     subtraction from a total.
+                     subtraction from a total. Repeated until no column or row has one.
   7. Size cap        Over 200 rows is rejected: a table that long is usually row-level data.
 
-The threshold and the zero rule are site policy, set once in config/policy.json.
+The threshold and the zero rule are site policy, set once in config/policy.json. Adapted from the
+release check on the clifkit branch of AartikSarma/clif-cloud-env.
 """
 
 import hashlib
@@ -32,14 +34,14 @@ MAX_ROWS = 200
 RULES = {
     1: "file type",
     2: "identifier or timestamp",
-    3: "no count column",
+    3: "count or derived column not declared",
     4: "small count not suppressed",
     5: "minimum or maximum",
     6: "complementary suppression not possible",
     7: "over 200 rows",
 }
 
-_FILE = re.compile(r"(results/)?[a-z][a-z0-9_]*\.(csv|json)")
+_FILE = re.compile(r"(results/)?[a-z][a-z_]*\.(csv|json)")  # no digits: a name can carry a count
 _NAME = re.compile(r"[A-Za-z_]+")  # no digits: a pivot can turn identifiers into column names
 _IDENTIFYING = re.compile(
     r"(^|_)(id|ids|pid|mrn|csn|ssn|dttm|date|datetime|time|timestamp|dob|zip|zipcode|name"
@@ -68,7 +70,7 @@ class Table:
 
     counts     the count columns. Required.
     derived    {column: [count columns it is computed from]}. A derived value is blanked when any
-               of those counts is hidden. A numeric column not listed depends on every count.
+               of those counts is hidden. Every number that is not a count is listed here.
     partition  True when the rows split one population, so a hidden cell could be found by
                subtraction. False for a list of independent metrics.
     """
@@ -120,29 +122,47 @@ def release_table(table, min_cell=None, suppress_zeros=None):
             or (df[c] < 0).any()
         ):
             raise Rejected(3)
-    for col in df.columns:  # a whole-number column that is not declared is a count in disguise
-        if col not in counts and pd.api.types.is_integer_dtype(df[col]):
+    derived = table.derived if isinstance(table.derived, dict) else {None: None}
+    for col, sources in derived.items():
+        if col not in df.columns or col in counts or not isinstance(sources, list | tuple):
+            raise Rejected(3)
+        if not sources or set(sources) - set(counts):
+            raise Rejected(3)
+    for col in df.columns:  # a whole number that is not a count, or any undeclared number
+        if col in counts:
+            continue
+        whole = pd.api.types.is_integer_dtype(df[col]) or pd.api.types.is_bool_dtype(df[col])
+        if whole or (col not in derived and pd.api.types.is_numeric_dtype(df[col])):
             raise Rejected(3)
 
-    shown = {c: df[c].map(lambda n: suppress(n, min_cell, suppress_zeros)) for c in counts}
-    hidden = {c: shown[c].map(lambda v: isinstance(v, str)) for c in counts}
-    if table.partition:
-        for c in counts:
-            if hidden[c].sum() == 1 and len(df) > 1:
-                cover = df.loc[~hidden[c] & (df[c] > 0), c]
-                if cover.empty:
-                    raise Rejected(6)
-                shown[c][cover.idxmin()] = "suppressed"
-                hidden[c][cover.idxmin()] = True
-    if len(counts) > 2:  # the same along a row: n - n_alive would give n_died away
-        for i in df.index:
-            if sum(hidden[c][i] for c in counts) == 1:
-                cover = df.loc[i, [c for c in counts if not hidden[c][i]]].astype(float)
-                cover = cover[cover > 0]
-                if cover.empty:
-                    raise Rejected(6)
-                shown[cover.idxmin()][i] = "suppressed"
-                hidden[cover.idxmin()][i] = True
+    shown = {
+        c: df[c].map(lambda n: suppress(n, min_cell, suppress_zeros)).astype(object) for c in counts
+    }
+    hidden = {c: shown[c].map(lambda v: isinstance(v, str)).astype(bool) for c in counts}
+
+    def complement(c, i):
+        shown[c][i], hidden[c][i] = "suppressed", True
+
+    changed = True
+    while changed:  # hiding one cell can leave another line with a single hidden cell
+        changed = False
+        if table.partition and len(df) > 1:
+            for c in counts:
+                if hidden[c].sum() == 1:
+                    cover = df.loc[~hidden[c] & (df[c] > 0), c]
+                    if cover.empty:
+                        raise Rejected(6)
+                    complement(c, cover.idxmin())
+                    changed = True
+        if len(counts) > 2:  # the same along a row: n - n_alive would give n_died away
+            for i in df.index:
+                if sum(hidden[c][i] for c in counts) == 1:
+                    cover = df.loc[i, [c for c in counts if not hidden[c][i]]].astype(float)
+                    cover = cover[cover > 0]
+                    if cover.empty:
+                        raise Rejected(6)
+                    complement(cover.idxmin(), i)
+                    changed = True
 
     out = pd.DataFrame(index=df.index)
     for col in df.columns:
@@ -150,9 +170,8 @@ def release_table(table, min_cell=None, suppress_zeros=None):
             out[col] = shown[col].astype(str)
             continue
         out[col] = df[col].map(lambda v: "" if pd.isna(v) else str(v))
-        if pd.api.types.is_numeric_dtype(df[col]):
-            depends_on = table.derived.get(col, counts)
-            blank = pd.concat([hidden[c] for c in depends_on], axis=1).any(axis=1)
+        if col in derived:
+            blank = pd.concat([hidden[c] for c in derived[col]], axis=1).any(axis=1)
             out.loc[blank, col] = ""
     return out, int(sum(h.sum() for h in hidden.values()))
 

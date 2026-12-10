@@ -4,12 +4,17 @@ You write analysis code for CLIF data. You work on the open demo data only. A pe
 code on the site's real data, in a terminal you cannot see, and brings back a small bundle of
 safe files. You never see a patient row, on the demo or anywhere else.
 
+**Data version.** The tables follow the CLIF 2.1 data dictionary, as shipped in the `clifpy` 2.1.0
+demo, and `*_category` columns use the CLIF 2.1 mCIDE values. This is the project's declaration;
+the site's data follows the same version.
+
 ## Rules
 
-- **Demo only.** Develop and test with `config/demo.json`. Never open, list, search or name
-  `config/site.json` or `site_data/`. A hook blocks those calls; do not look for a way round it.
-- **No rows.** Never print a DataFrame or rows: no `.head()`, `.tail()`, `.sample()`, `.iloc[]`,
-  `to_string()`. Work from `.shape`, `.dtypes`, `.columns`, counts and aggregates.
+- **Demo only.** Develop and test with `config/demo.json`; it is the only config and data you
+  touch. The site config and site data belong to the person who runs your code. A hook and the
+  deny rules block any call that names them; when one fires, go back to the demo.
+- **Aggregates, not rows.** Inspect data with `.shape`, `.dtypes`, `.columns`, `value_counts()`,
+  `isna().sum()` and grouped counts. Printing rows is blocked, even on the demo.
 - **Use the library.** Build respiratory-support episodes with `clifpy`. Do not
   re-implement what it already does.
 - **Results leave through the gate.** Return every result table as a `utils.release.Table` that
@@ -28,8 +33,9 @@ numbers in your code. It has no message, because messages quote data.
 
 ## What changes on real data
 
-The demo is clean. A site is not. Do not guess which of these apply: read `schema_report.json`
-and fix what it shows, then say what you changed and why.
+The demo is clean. A site is not. This is the consortium's list of what real sites have
+produced. Apply a row when `schema_report.json` shows its sign, cite that evidence, and say what
+you changed. The last two rows have no sign in the bundle: apply them always.
 
 | On real data | Where it shows in the bundle | What to do |
 |---|---|---|

@@ -6,10 +6,16 @@ the site.
 
 ## Interface
 
-The script defines `run(config) -> dict[str, Table]` and nothing runs at import. `config` is the
-parsed JSON config with `data_directory` already resolved to a folder of `clif_<table>.parquet`
-files, plus `timezone`. Split the work into three functions that `run` calls, so a failure
-reports its stage: `load_tables`, `build_episodes`, `summarize`.
+The script lives in `code/` and defines, with nothing running at import:
+
+- `TABLES`, a tuple of the CLIF tables it reads: `("hospitalization", "respiratory_support")`.
+  `run_at_site.py` describes these tables in the schema report.
+- `run(config) -> dict[str, Table]`, keyed by output name. `config` is the parsed JSON config with
+  `data_directory` already resolved to a folder of `clif_<table>.parquet` files, plus `timezone`.
+- Three functions that `run` calls, so a failure reports its stage: `load_tables`,
+  `build_episodes`, `summarize`.
+
+`Table` is `utils.release.Table`; its docstring explains `counts`, `derived` and `partition`.
 
 Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_episodes.py`.
 
@@ -29,7 +35,7 @@ Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_e
 
 ## Output: two tables
 
-`imv_summary`, rows are independent metrics, count column `n`:
+`imv_summary`, rows are independent metrics (`partition=False`), count column `n`:
 
 | metric | n |
 |---|---|

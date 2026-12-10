@@ -29,7 +29,8 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 - `%%capture` on `%pip install`; `dotenv.load_dotenv()`; a `MODEL` constant holding a non-dated alias.
 - Explanatory text before every code cell. Notebook outputs are kept. It must run top to bottom with no error outputs.
 - Conclusion maps back to the objectives. Registry entry and `authors.yaml` entry go in the PR to Anthropic's repo.
-- ruff, line length 100.
+- ruff as upstream runs it: line length 100, rule set including `S` (bandit), every `.py` and `.ipynb` except the vendored hook. An intended subprocess call carries `# noqa: S603` and its reason.
+- The agent runs in a copy of `icu_project/` outside the repo: with `setting_sources=["project"]` the SDK also loads every `CLAUDE.md` above `cwd`, including this one.
 
 ## Sources this builds on
 

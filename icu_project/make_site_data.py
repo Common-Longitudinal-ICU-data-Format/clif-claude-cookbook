@@ -32,12 +32,21 @@ def mixed_case(t, rng, tz):
 
 
 def duplicate_rows(t, rng, tz):
-    """Exact duplicate rows in respiratory_support, as a double-loaded extract leaves them."""
-    rs = t["respiratory_support"]
+    """Exact duplicate rows, as a double-loaded extract leaves them.
+
+    In respiratory_support they are harmless to most episode logic. In hospitalization they double
+    every join onto it, which is where real sites have been bitten.
+    """
+    rs, hosp = t["respiratory_support"], t["hospitalization"]
     extra = rs.iloc[rng.choice(len(rs), size=len(rs) // 20, replace=False)]
     t["respiratory_support"] = pd.concat([rs, extra]).sort_values(
         ["hospitalization_id", "recorded_dttm"], kind="stable", ignore_index=True
     )
+    vented = np.sort(
+        rs.loc[rs["device_category"].str.lower() == "imv", "hospitalization_id"].unique()
+    )
+    again = hosp[hosp["hospitalization_id"].isin(rng.choice(vented, size=3, replace=False))]
+    t["hospitalization"] = pd.concat([hosp, again], ignore_index=True)
 
 
 def naive_local_time(t, rng, tz):
