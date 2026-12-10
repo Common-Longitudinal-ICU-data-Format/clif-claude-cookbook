@@ -13,29 +13,27 @@ seeing a patient row:
    with no data values in it.
 4. The agent reads the bundle, fixes what broke, and the loop repeats until the run is clean.
 
-```mermaid
-flowchart LR
-    subgraph A["Zone 1: agent side"]
-        agent["Claude agent<br/>skill + hooks"] --> code["analysis code"]
-        demo[("open demo data")] --> agent
-    end
-    subgraph B["Zone 2: behind the firewall"]
-        human["a person runs<br/>run_at_site.py"] --> gate{"release gate"}
-        site[("site data")] --> human
-    end
-    subgraph C["Zone 3: the way back"]
-        bundle["return bundle<br/>aggregates, schema report,<br/>sanitized error"]
-    end
-    code -- "code only" --> human
-    gate -- "passes the rules" --> bundle
-    bundle -- "a person reads it,<br/>then copies it" --> agent
-```
+![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only gated aggregates come back, read by a person first.](images/loop.png)
 
 Code crosses to the data. Data never crosses to the model.
 
 The worked example counts invasive mechanical ventilation episodes and in-hospital mortality by
 ventilation duration, on the [CLIF](https://clif-icu.com) format with
 [clifpy](https://pypi.org/project/clifpy/). A short section carries the pattern to OMOP.
+
+## What you'll learn
+
+- Confine an agent to demo data with project rules, deny rules and a fail-closed hook, and prove
+  that the guardrails hold.
+- Run agent-written code on data the agent cannot see, and return only a gated bundle of
+  aggregates and a sanitized run report.
+- Close the loop: have the agent fix a failed run from the bundle alone.
+- Carry the pattern to another common data model.
+
+## Prerequisites
+
+- Python 3.11 to 3.13 and [uv](https://docs.astral.sh/uv/).
+- Optional: an `ANTHROPIC_API_KEY` for the four agent cells (see below).
 
 ## Run it
 
