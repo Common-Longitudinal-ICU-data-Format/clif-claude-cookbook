@@ -1,0 +1,197 @@
+"""The release gate, the site runner, and the claim that neither names a data model."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import run_at_site
+from utils.release import Rejected, Table, release_table
+
+PROJECT = Path(run_at_site.__file__).parent
+REFERENCE = PROJECT.parent / "reference"
+CANARY = "CANARY-7731-DOE"
+
+
+def gate(df, counts=("n",), derived=None):
+    return release_table(Table(pd.DataFrame(df), list(counts), derived or {}), min_cell=11)
+
+
+def test_small_counts_are_hidden_and_what_derives_from_them_is_blanked():
+    out, hidden = gate(
+        {"unit": ["a", "b"], "n": [5, 20], "pct": [20.0, 80.0]}, derived={"pct": ["n"]}
+    )
+    assert out["n"].tolist() == ["<11", "20"]
+    assert out["pct"].tolist() == ["", "80.0"]
+    assert hidden == 1
+
+
+@pytest.mark.parametrize(
+    ("df", "kwargs", "reason"),
+    [
+        ({"hospitalization_id": ["a"], "n": [20]}, {}, "identifier"),
+        ({"person_id": ["a"], "n": [20]}, {}, "identifier"),
+        ({"seen": pd.to_datetime(["2110-01-01"]), "n": [20]}, {}, "identifier"),
+        ({"label": ["2110-01-01"], "n": [20]}, {}, "identifier"),
+        ({"label": ["10023456"], "n": [20]}, {}, "identifier"),
+        ({"unit": ["a"], "n": [20], "max_age": [91.0]}, {"derived": {"max_age": ["n"]}}, "minimum"),
+        ({"unit": ["a"], "mean_age": [61.2]}, {"counts": ()}, "not declared"),
+        ({"unit": ["a"], "n": [20], "mean_age": [61.2]}, {}, "not declared"),
+        ({"unit": ["a"], "n": [20], "died": [3]}, {"derived": {"died": ["n"]}}, "not declared"),
+        ({"unit": ["a"], "n": [2.5]}, {}, "not declared"),
+        ({"unit": ["a"] * 201, "n": [20] * 201}, {}, "200 rows"),
+    ],
+)
+def test_gate_refuses(df, kwargs, reason):
+    with pytest.raises(Rejected, match=reason):
+        gate(df, **kwargs)
+
+
+@pytest.fixture
+def run(scratch, site_dir):
+    """Run a script through run_at_site on the demo or the stand-in site; return (code, bundle)."""
+
+    def _run(source, label):
+        script = PROJECT / "code" / "under_test.py"
+        if isinstance(source, Path):
+            shutil.copy(source, script)
+        else:
+            script.write_text(source)
+        config = json.loads((PROJECT / "config" / f"{label}.json").read_text())
+        config["bundle_directory"] = str((scratch / f"bundle_{label}").relative_to(PROJECT))
+        if label == "site":
+            config["data_directory"] = str(site_dir.relative_to(PROJECT))
+        path = scratch / f"{label}.json"
+        path.write_text(json.dumps(config))
+        code = run_at_site.main(
+            ["--config", str(path.relative_to(PROJECT)), "--script", "code/under_test.py"]
+        )
+        script.unlink()
+        return code, PROJECT / config["bundle_directory"]
+
+    return _run
+
+
+def read(bundle, table):
+    return pd.read_csv(bundle / "results" / f"{table}.csv", index_col=0, dtype=str)["n"].to_dict()
+
+
+def test_the_loop_round_by_round(run):
+    """The four reference scripts replay the notebook's loop, with no agent."""
+    code, demo = run(REFERENCE / "round_0.py", "demo")
+    assert code == 0
+    assert read(demo, "imv_summary") == {
+        "hospitalizations": "310",
+        "hospitalizations_with_imv": "59",
+        "imv_episodes": "65",
+        "died_in_hospital": "13",
+    }
+    assert set(read(demo, "checks").values()) == {"0"}  # every check passes its control
+    by_band = pd.read_csv(demo / "results" / "imv_by_duration.csv", dtype=str)
+    assert set(by_band["n_died"]) == {"<11"}
+
+    code, site = run(REFERENCE / "round_0.py", "site")  # the crash
+    error = json.loads((site / "error.json").read_text())
+    assert code == 1
+    assert set(error) == {"exception", "stage", "frames"}
+    assert error["stage"] == "build_episodes"
+    assert not list((site / "results").iterdir())
+
+    code, site = run(REFERENCE / "round_1.py", "site")  # clean, but a doubt is confirmed
+    assert code == 0
+    assert read(site, "checks") == {
+        "imv_rows_outside_stay": "<11",
+        "stays_missing_discharge_time": "0",
+    }
+    assert read(site, "imv_summary")["hospitalizations_with_imv"] == "100"
+
+    code, site = run(REFERENCE / "round_2.py", "site")  # that one fixed; the reader's confirmed
+    assert code == 0
+    assert read(site, "checks")["imv_rows_outside_stay"] == "0"
+    assert read(site, "checks")["imv_stays_in_line_only"] == "40"
+    assert set(read(run(REFERENCE / "round_2.py", "demo")[1], "checks").values()) == {"0"}
+
+    code, site = run(REFERENCE / "round_3.py", "site")  # the answer key: the demo's numbers
+    _, demo = run(REFERENCE / "round_3.py", "demo")
+    assert code == 0
+    assert set(read(site, "checks").values()) == {"0"}
+    for name in ("imv_summary", "imv_by_duration", "checks"):
+        assert (site / "results" / f"{name}.csv").read_text() == (
+            demo / "results" / f"{name}.csv"
+        ).read_text()
+
+
+@pytest.mark.parametrize("round_number", range(4))
+def test_the_canary_is_in_the_site_data_and_in_no_bundle(run, site_dir, round_number):
+    assert CANARY in set(pd.read_parquet(site_dir / "clif_hospitalization.parquet")["patient_id"])
+    _, bundle = run(REFERENCE / f"round_{round_number}.py", "site")
+    assert CANARY not in "".join(p.read_text() for p in bundle.rglob("*") if p.is_file())
+
+
+def test_outbound_check_catches_an_identifier_the_gate_let_through(run, capsys):
+    source = (
+        "import pandas as pd\nfrom utils.release import Table\n"
+        "TABLES = ('hospitalization',)\n"
+        "def run(config):\n"
+        f"    return {{'leak': Table(pd.DataFrame({{'unit': ['{CANARY}'], 'n': [20]}}), ['n'])}}\n"
+    )
+    code, bundle = run(source, "site")
+    assert code == 3
+    assert not bundle.exists()
+    assert "FAIL  no identifier value" in capsys.readouterr().out
+
+
+def test_nothing_a_script_prints_or_raises_reaches_the_bundle(run, capsys):
+    source = (
+        f"TABLES = ()\ndef run(config):\n    print('{CANARY}')\n    raise ValueError('{CANARY}')\n"
+    )
+    code, bundle = run(source, "demo")
+    everything = "".join(p.read_text() for p in bundle.rglob("*") if p.is_file())
+    assert code == 1
+    assert CANARY not in everything + capsys.readouterr().out
+
+
+def test_a_table_the_gate_refuses_stays_home(run):
+    source = (
+        "import pandas as pd\nfrom utils.release import Table\nTABLES = ()\n"
+        "def run(config):\n"
+        "    rows = pd.DataFrame({'hospitalization_id': ['a'], 'n': [1]})\n"
+        "    return {'rows': Table(rows, counts=['n'])}\n"
+    )
+    code, bundle = run(source, "demo")
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    assert code == 1
+    assert manifest["status"] == "rejected by the gate"
+    assert manifest["files"][0]["reason"] == "identifier or timestamp"
+    assert not list((bundle / "results").iterdir())
+
+
+def test_runner_and_gate_name_no_data_model():
+    source = (PROJECT / "run_at_site.py").read_text() + (PROJECT / "utils/release.py").read_text()
+    assert "clif" not in source.lower()
+    assert "hospitalization" not in source.lower()
+
+
+def test_schema_report_follows_the_config_to_another_data_model(scratch):
+    folder = scratch / "omop"
+    folder.mkdir()
+    visits = pd.DataFrame(
+        {
+            "visit_occurrence_id": range(30),
+            "person_id": range(30),
+            "visit_concept_id": [9201] * 24 + [9203] * 6,
+        }
+    )
+    visits.to_parquet(folder / "visit_occurrence.parquet")
+    config = {
+        "data_directory": str(folder),
+        "min_cell": 11,
+        "cdm": {
+            "file": "{table}.parquet",
+            "stay_key": "visit_occurrence_id",
+            "category_suffix": "_concept_id",
+        },
+    }
+    report = run_at_site.schema_report(config, ["visit_occurrence"])["visit_occurrence"]
+    assert report["categories"] == {"visit_concept_id": {"values": ["9201"], "other_values": True}}

@@ -1,9 +1,9 @@
 """IMV episodes, their duration, and in-hospital mortality by duration band (TASK.md).
 
-FIRST DRAFT. Written against the demo data, where it passes. It reads the files directly and
-compares raw category strings, so it breaks on the stand-in site. It is kept so the notebook can
-replay the failed site run without an API key. The fixed version is imv_episodes.py. The notebook
-copies one or the other to icu_project/code/imv_episodes.py.
+Reference copy of what the agent writes, so the notebook can replay the loop without an API key.
+Round 0: the first draft, written on the demo, where it meets the acceptance numbers. It
+reads the files as they are and compares raw category strings. It files two doubts that the
+demo cannot settle.
 """
 
 import warnings
@@ -16,6 +16,15 @@ from utils.release import Table
 TABLES = ("hospitalization", "respiratory_support")
 BANDS = ["<24 h", "24 to 96 h", ">96 h"]
 HOSP_COLUMNS = ["hospitalization_id", "admission_dttm", "discharge_dttm", "discharge_category"]
+GRACE = pd.Timedelta(hours=24)  # charting runs a few hours past the discharge timestamp
+
+# What this script cannot settle on the demo. Each has a count in the `checks` table.
+DOUBTS = {
+    "imv_rows_outside_stay": "Ventilator rows filed under another encounter would make a stay "
+    "look ventilated. The schema report cannot show this.",
+    "stays_missing_discharge_time": "A stay with no discharge time has no window to check its "
+    "rows against.",
+}
 
 
 def load_tables(config):
@@ -25,9 +34,24 @@ def load_tables(config):
     return hosp, resp
 
 
+def is_imv(resp):
+    return (resp["device_category"] == "IMV").to_numpy()
+
+
+def outside_stay(hosp, resp):
+    """True for a row recorded more than 24 hours outside its stay. A missing bound is open."""
+    window = hosp[["hospitalization_id", "admission_dttm", "discharge_dttm"]]
+    rows = resp[["hospitalization_id", "recorded_dttm"]].merge(
+        window, on="hospitalization_id", how="left"
+    )
+    early = rows["recorded_dttm"] < rows["admission_dttm"] - GRACE
+    late = rows["recorded_dttm"] > rows["discharge_dttm"] + GRACE
+    return (early | late).to_numpy()
+
+
 def build_episodes(hosp, resp):
     """One row per IMV episode: a run of consecutive IMV rows inside one hospitalization."""
-    vented = resp.loc[resp["device_category"] == "IMV", "hospitalization_id"].unique()
+    vented = resp.loc[is_imv(resp), "hospitalization_id"].unique()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)  # clifpy 2.1.0 on pandas 2.3
         filled = process_resp_support_waterfall(
@@ -81,7 +105,7 @@ def summarize(hosp, episodes):
         }
     )
     return {
-        "imv_summary": Table(summary, counts=["n"], partition=False),
+        "imv_summary": Table(summary, counts=["n"]),
         "imv_by_duration": Table(
             by_band.round(1),
             counts=["n_hospitalizations", "n_died"],
@@ -94,7 +118,18 @@ def summarize(hosp, episodes):
     }
 
 
+def checks(hosp, resp):
+    """One count of stays per doubt, on the tables as this script uses them. Zero means handled."""
+    imv = resp[is_imv(resp)]
+    n = {
+        "imv_rows_outside_stay": imv.loc[outside_stay(hosp, imv), "hospitalization_id"].nunique(),
+        "stays_missing_discharge_time": hosp["discharge_dttm"].isna().sum(),
+    }
+    table = pd.DataFrame({"check": list(n), "n": [int(v) for v in n.values()]})
+    return Table(table, counts=["n"])
+
+
 def run(config):
     hosp, resp = load_tables(config)
     episodes = build_episodes(hosp, resp)
-    return summarize(hosp, episodes)
+    return {**summarize(hosp, episodes), "checks": checks(hosp, resp)}

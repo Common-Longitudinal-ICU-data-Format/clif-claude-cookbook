@@ -1,4 +1,4 @@
-# Analyzing data an agent is not allowed to see
+# Code goes to the data: building an EHR analysis with an agent that never sees a patient row
 
 A Claude cookbook from the [CLIF consortium](https://clif-icu.com) and Anthropic.
 
@@ -9,11 +9,12 @@ seeing a patient row:
 
 1. The agent builds and debugs the analysis on open demo data in a common data model.
 2. A person runs the same code on the real data, behind the firewall. No agent is present.
-3. Only a gated bundle comes back: aggregate tables with small counts suppressed, and a run report
-   with no data values in it.
-4. The agent reads the bundle, fixes what broke, and the loop repeats until the run is clean.
+3. Only a checked bundle comes back: aggregate tables with small counts suppressed, and a run
+   report with no data values in it.
+4. The agent files its doubts, each with a check. Code decides which the site run confirmed, the
+   agent fixes those, and the loop repeats until a fix rule passes.
 
-![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only gated aggregates come back, read by a person first.](images/loop.png)
+![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only a checked bundle of aggregates comes back.](images/loop.png)
 
 Code crosses to the data. Data never crosses to the model.
 
@@ -23,17 +24,18 @@ ventilation duration, on the [CLIF](https://clif-icu.com) format with
 
 ## What you'll learn
 
-- Confine an agent to demo data with project rules, deny rules and a fail-closed hook, and prove
-  that the guardrails hold.
-- Run agent-written code on data the agent cannot see, and return only a gated bundle of
-  aggregates and a sanitized run report.
-- Close the loop: have the agent fix a failed run from the bundle alone.
-- Carry the pattern to another common data model.
+- Keep an Agent SDK agent away from data it must not read with project rules, deny rules, a hook
+  and a sandbox, and test each one.
+- Return only gated aggregates and a sanitized run report from a site run, and check the bundle in
+  code before it leaves.
+- Have the agent file its doubts, each with a check, and decide in your own code which are
+  confirmed and when a fix stands.
+- Carry the pattern to another common data model by changing four config values.
 
 ## Prerequisites
 
-- Python 3.11 to 3.13 and [uv](https://docs.astral.sh/uv/).
-- Optional: an `ANTHROPIC_API_KEY` for the four agent cells (see below).
+- Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/).
+- Optional: an `ANTHROPIC_API_KEY` for the agent cells (see below).
 
 ## Run it
 
@@ -44,24 +46,34 @@ uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analys
   --ClearMetadataPreprocessor.enabled=True --ClearMetadataPreprocessor.clear_notebook_metadata=False
 ```
 
-Every cell runs without an API key: the four agent cells print that they were skipped, and a
-committed reference copy of the agent's code stands in. With `ANTHROPIC_API_KEY` in a `.env`
-file, the agent writes and fixes the code itself, in a temporary copy of `icu_project/`, with its
-shell in an OS sandbox (on Linux this needs `bubblewrap` and `socat`). The two flags keep run
-timings out of the committed notebook.
+Every cell runs without an API key: committed reference scripts, one per round, stand in for the
+agent, and the run takes under a minute.
+
+To have the agent write and fix the code itself, put your key in a `.env` file in this folder
+before the last command:
+
+```bash
+echo "ANTHROPIC_API_KEY=sk-ant-..." > .env
+```
+
+A run with the agent takes several minutes and costs about $1. `.env` is in `.gitignore`. It
+works in a temporary copy of `icu_project/`, with its shell in an OS sandbox (on Linux this needs
+`bubblewrap` and `socat`). The site is a second temporary folder that the agent is denied. The two
+flags keep run timings out of the committed notebook.
 
 ## What is in here
 
 | Path | What it is |
 |---|---|
 | `sensitive_data_analysis.ipynb` | The cookbook. |
-| `icu_project/` | The agent's working directory: rules, task, configs, settings and hook. |
-| `icu_project/utils/release.py` | The release gate. Every file in the return bundle passes through it. |
-| `icu_project/run_at_site.py` | The one command a person runs on the site data. |
-| `icu_project/make_site_data.py` | Builds the stand-in "site": the demo data with five seeded faults. |
-| `icu_project/config/policy.json` | The suppression threshold (`min_cell`) and the zero rule, in one place. |
-| `reference/` | The agent's code as committed reference copies: the first draft and the fix. |
-| `tests/` | Tests for the gate, the hook, the site builder and both run paths. |
+| `icu_project/` | The project that travels to the site: the agent's rules and task, configs, settings and hook. |
+| `icu_project/run_at_site.py` | The one command a person runs on the site data. It writes the bundle and runs the outbound check. |
+| `icu_project/utils/release.py` | The release gate. Every result table passes through it. |
+| `icu_project/config/` | One config per side. Each holds `min_cell` and the `cdm` block of data-model names. |
+| `stand_in_site.py` | Builds the stand-in site: the demo data with six planted faults and a canary. |
+| `prompts/` | The three prompts the notebook prints and sends. |
+| `reference/` | The agent's script as committed copies, one per round, for runs without a key. |
+| `tests/` | Tests for the gate, the runner, the hook, the loop round by round, and the notebook's format. |
 
 ## Data
 
@@ -69,7 +81,7 @@ The only data used is the open-access MIMIC-IV Clinical Database Demo (100 patie
 format, as shipped inside the `clifpy` 2.1.0 wheel. It is published by PhysioNet under the
 [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). It is not
 the credentialed MIMIC-IV database. The "site" in the notebook is a copy of that demo with faults
-injected; no real site data was used to build or test anything here.
+planted; no real site data was used to build or test anything here.
 
 Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R. (2023). MIMIC-IV
 Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-ex47
@@ -82,7 +94,10 @@ Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-e
   `icu_project/.claude/hooks/no_row_dumps.py`, with the changes listed in the file header.
 - Release gate: adapted from the release check on the `clifkit` branch of
   [`clif-cloud-env`](https://github.com/AartikSarma/clif-cloud-env) (suppression with blanked
-  derived values, identifier and date rejection, a manifest with checksums).
+  derived values, identifier and date rejection).
+- The doubt, proof-rule and fix-rule structure follows Anthropic's
+  [Unblocking Code Review](https://platform.claude.com/cookbook/managed-agents-cma-review-pull-requests)
+  cookbook, where code, not the agent, decides what is proven and fixed.
 - Project layout: [`CLIF-Project-Template`](https://github.com/Common-Longitudinal-ICU-data-Format/CLIF-Project-Template).
 - Domain skill: [`clif-icu`](https://github.com/Common-Longitudinal-ICU-data-Format/skills), pinned in the
   notebook to commit `a3c4281`.

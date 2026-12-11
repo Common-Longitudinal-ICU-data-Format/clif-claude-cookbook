@@ -14,8 +14,10 @@ The script lives in `code/` and defines, with nothing running at import:
   `data_directory` already resolved to a folder of `clif_<table>.parquet` files, plus `timezone`.
 - Three functions that `run` calls, so a failure reports its stage: `load_tables`,
   `build_episodes`, `summarize`.
+- `DOUBTS`, a dict literal at the top of the file, and a third output table, `checks`. See
+  "Doubts and checks" below.
 
-`Table` is `utils.release.Table`; its docstring explains `counts`, `derived` and `partition`.
+`Table` is `utils.release.Table`; its docstring explains `counts` and `derived`.
 
 Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_episodes.py`.
 
@@ -33,9 +35,9 @@ Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_e
 - **Hours to IMV**: first episode start minus `admission_dttm`.
 - **Died**: `discharge_category` is "Expired".
 
-## Output: two tables
+## Output: two result tables
 
-`imv_summary`, rows are independent metrics (`partition=False`), count column `n`:
+`imv_summary`, rows are independent metrics, count column `n`:
 
 | metric | n |
 |---|---|
@@ -52,6 +54,26 @@ Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_e
 `pct_died` depends on both counts. The medians depend on `n_hospitalizations`. Declare that in
 the `Table` so the gate blanks the right cells. Round derived values to one decimal.
 
+## Doubts and checks
+
+You cannot see the site's data, so write down what you cannot settle on the demo. A doubt you keep
+to yourself is the costly mistake: it becomes a wrong number nobody questions. A doubt that turns
+out fine costs one line.
+
+- `DOUBTS = {"check_name": "one sentence saying what could be wrong and why the demo cannot
+  show it"}`. Names are lower-case words joined by underscores. File two or three of your own.
+  A doubt filed at the site is extra. Never remove a doubt or its check, even a cleared one.
+- `checks` is a table with one row per doubt: columns `check` and `n`, count column `n`. `n` is
+  the number of hospitalizations the doubt would affect, **counted on the tables as your script
+  uses them**. So it reads 0 where nothing is wrong, and 0 again once your script handles the
+  case.
+- A check must read 0 on the demo. That is its control. Code outside your reach compares the
+  site's count with the demo's and decides whether the doubt is confirmed. You do not decide.
+- File a doubt only for what the schema report cannot show. Do not fix a doubt before the site
+  confirms it.
+- When you fix a confirmed doubt, change how the script handles the case. Do not change what the
+  check counts: a check rewritten to pass proves nothing.
+
 ## Acceptance on the demo data
 
 | metric | n |
@@ -62,4 +84,5 @@ the `Table` so the gate blanks the right cells. Round derived values to one deci
 | died_in_hospital | 13 |
 
 Bands hold 24, 15 and 20 hospitalizations. Every `n_died` cell is under 11, so the released file
-shows `<11` there and an empty `pct_died`. The run prints one status line and exits 0.
+shows `<11` there and an empty `pct_died`. Every check reads 0. The run prints a status line and
+the outbound checks, and exits 0.

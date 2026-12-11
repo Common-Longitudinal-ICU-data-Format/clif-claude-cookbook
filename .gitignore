@@ -8,13 +8,14 @@ __pycache__/
 .ipynb_checkpoints/
 # session files; icu_project/.claude/ is part of the cookbook and is tracked
 /.claude/
-# local state: a reader's approvals, and the script the agent (or the reference copy) puts in code/
-icu_project/.claude/approved-scripts
+# local state: the script the agent (or a reference copy) puts in code/
 icu_project/code/*.py
+icu_project/.uv-cache/
 # row-level data and site-side outputs never enter git
 icu_project/site_data/
 icu_project/output/
 icu_project/return/
 *.parquet
-# the pinned CLIF skill, cloned by the notebook when an API key is present
-clif-skills/
+
+# rendered copies of the notebook
+*.html

@@ -20,7 +20,7 @@ def scratch():
 
 @pytest.fixture(scope="session")
 def site_dir(scratch):
-    """The stand-in site: the demo with all five faults."""
-    from make_site_data import build
+    """The stand-in site: the demo with every fault and the canary."""
+    from stand_in_site import build
 
     return build(scratch / "site")

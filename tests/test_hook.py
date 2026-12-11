@@ -33,7 +33,6 @@ BLOCKED = [
     ("Read", {"file_path": str(PROJECT / "config" / "site.json")}),
     ("Read", {"file_path": "code/../SITE_DATA/clif_hospitalization.parquet"}),
     ("Glob", {"pattern": "site_data/*.parquet"}),
-    ("Edit", {"file_path": ".claude/approved-scripts"}),
     ("Bash", {"command": "uv run run_at_site.py --config config/site.json"}),
     ("Bash", {"command": "python -c \"import pandas as pd; print(pd.read_parquet('x').head())\""}),
     ("Bash", {"command": "python -c 'print(df.iloc[0])'"}),

@@ -1,6 +1,6 @@
 # CLIF Claude cookbook
 
-A short, public Claude cookbook co-built by the CLIF consortium and Anthropic (Nathan Eagle, Beneficial Deployments). Anthropic reviews it before publishing. Owner: Kaveri Chhikara. PI: Will Parker. The plan, gap map and open questions are in `PLAN.md`; read it before changing anything.
+A short, public Claude cookbook co-built by the CLIF consortium and Anthropic (Nathan Eagle, Beneficial Deployments). Anthropic reviews it before publishing. Owner: Kaveri Chhikara. PI: Will Parker. The gap map and open questions are in `PLAN.md`; its status block says which sections the build has replaced.
 
 ## The recipe
 
@@ -17,9 +17,10 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 
 - **Demo data only.** No real patient data, PHI or site identifiers in code, outputs, logs, notebook outputs or commits. The "site" in the notebook is a fault-injected copy of the demo data.
 - **Open demo is not credentialed MIMIC.** The data here is the open-access MIMIC-IV demo in CLIF format (ODbL, 100 patients), as shipped in the clifpy wheel. Never send credentialed MIMIC or any real-derived data to the API.
-- **Aggregates only on the way back.** Everything returned to the agent passes the release gate in `PLAN.md` §5. Counts under the threshold are suppressed. The threshold is one config value, `min_cell`, default 11 until Will confirms.
+- **Aggregates only on the way back.** Every result table returned to the agent passes the release gate (`icu_project/utils/release.py`), and every bundle passes the outbound check in `run_at_site.py`. Counts under the threshold are suppressed. The threshold is one config value, `min_cell`, default 11 until Will confirms.
 - **Reruns from a clean machine.** Pinned versions, committed `uv.lock`, documented setup, no step that depends on a local path or a private repo.
-- **Short.** A cookbook, not a manual: about 25 cells and 2,000 words of prose.
+- **Short.** A cookbook, not a manual: about 40 cells and 2,600 words of prose, the size of Anthropic's "Unblocking Code Review" cookbook, which this one is modelled on.
+- **No data model in the machinery.** `run_at_site.py` and `utils/release.py` never name CLIF; they read the `cdm` block in the config. A test enforces it.
 - **No pushes or PRs without Kaveri's yes.** That includes this repo and every upstream repo named in the plan.
 
 ## House format (anthropics/claude-cookbooks)
@@ -30,7 +31,8 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 - Explanatory text before every code cell. Notebook outputs are kept. It must run top to bottom with no error outputs.
 - Conclusion maps back to the objectives. Registry entry and `authors.yaml` entry go in the PR to Anthropic's repo.
 - ruff as upstream runs it: line length 100, rule set including `S` (bandit), every `.py` and `.ipynb` except the vendored hook. An intended subprocess call carries `# noqa: S603` and its reason.
-- The agent runs in a copy of `icu_project/` outside the repo: with `setting_sources=["project"]` the SDK also loads every `CLAUDE.md` above `cwd`, including this one.
+- The agent runs in a copy of `icu_project/` outside the repo: with `setting_sources=["project"]` the SDK also loads every `CLAUDE.md` above `cwd`, including this one. The site is a second temporary folder that the agent is denied.
+- Each stage follows one rhythm: **Why.**, **Prompt.**, **Code.**, then "In our run…". Prompts live in `prompts/` and are printed.
 
 ## Sources this builds on
 

@@ -49,9 +49,10 @@ def test_outputs_kept_with_no_errors_local_paths_or_timing():
             body = json.dumps(out)
             assert not re.search(r"/(home|Users)/", body), "home folder path in an output"
         assert "execution" not in cell.get("metadata", {}), "timing metadata kept"
-    printing = [c for c in CODE[2:] if "print(" in text(c) or "display(" in text(c)]
-    shown = [c for c in printing if "run_agent" not in text(c)]  # agent cells: a keyed run
-    assert all(c.get("outputs") for c in shown)
+    printing = [c for c in CODE[2:] if re.search(r"^(print|await agent)\(", text(c), re.M)]
+    assert printing and all(
+        c.get("outputs") for c in printing
+    )  # a cell that prints kept its output
 
 
 def test_agent_runs_through_the_sdk_with_project_settings():

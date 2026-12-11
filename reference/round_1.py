@@ -1,8 +1,8 @@
 """IMV episodes, their duration, and in-hospital mortality by duration band (TASK.md).
 
-Reference copy of what the agent writes. It passes on the demo data and on the stand-in site.
-Each change from the first draft (imv_episodes_v1.py) answers a line of the "what changes on real
-data" checklist in icu_project/CLAUDE.md, and is marked with a comment below.
+Reference copy of what the agent writes, so the notebook can replay the loop without an API key.
+Round 1: the first site run crashed. This fixes the crash and what the schema report showed:
+zone-less timestamps, mixed-case categories and duplicate rows. The doubts are still open.
 """
 
 import warnings
@@ -15,7 +15,15 @@ from utils.release import Table
 TABLES = ("hospitalization", "respiratory_support")
 BANDS = ["<24 h", "24 to 96 h", ">96 h"]
 HOSP_COLUMNS = ["hospitalization_id", "admission_dttm", "discharge_dttm", "discharge_category"]
-WINDOW_GRACE = pd.Timedelta(hours=24)  # charting runs a few hours past the discharge timestamp
+GRACE = pd.Timedelta(hours=24)  # charting runs a few hours past the discharge timestamp
+
+# What this script cannot settle on the demo. Each has a count in the `checks` table.
+DOUBTS = {
+    "imv_rows_outside_stay": "Ventilator rows filed under another encounter would make a stay "
+    "look ventilated. The schema report cannot show this.",
+    "stays_missing_discharge_time": "A stay with no discharge time has no window to check its "
+    "rows against.",
+}
 
 
 class DuplicateHospitalizationError(Exception):
@@ -23,7 +31,7 @@ class DuplicateHospitalizationError(Exception):
 
 
 def load_table(config, table, columns=None):
-    path = Path(config["data_directory"]) / f"clif_{table}.{config['filetype']}"
+    path = Path(config["data_directory"]) / f"clif_{table}.parquet"
     df = pd.read_parquet(path, columns=columns)
     for col in df.columns[df.columns.str.endswith("_dttm")]:
         if df[col].dt.tz is None:  # timestamps with no zone are local time in the site's zone
@@ -39,22 +47,29 @@ def load_tables(config):
     if hosp["hospitalization_id"].duplicated().any():
         raise DuplicateHospitalizationError
     resp = load_table(config, "respiratory_support")
-    # Rows filed under the wrong encounter: keep those near the admission window. A missing
-    # bound leaves that side open.
-    window = ["admission_dttm", "discharge_dttm"]
-    resp = resp.merge(hosp[["hospitalization_id", *window]], on="hospitalization_id")
-    after = resp["recorded_dttm"] >= resp["admission_dttm"] - WINDOW_GRACE
-    before = resp["recorded_dttm"] <= resp["discharge_dttm"] + WINDOW_GRACE
-    inside = (after | resp["admission_dttm"].isna()) & (before | resp["discharge_dttm"].isna())
-    return hosp, resp[inside].drop(columns=window)
+    return hosp, resp
+
+
+def is_imv(resp):
+    # Mixed-case or padded categories: compare on the normalized value.
+    category = resp["device_category"].str.strip().map(normalize_category_value)
+    return (category == "imv").to_numpy()
+
+
+def outside_stay(hosp, resp):
+    """True for a row recorded more than 24 hours outside its stay. A missing bound is open."""
+    window = hosp[["hospitalization_id", "admission_dttm", "discharge_dttm"]]
+    rows = resp[["hospitalization_id", "recorded_dttm"]].merge(
+        window, on="hospitalization_id", how="left"
+    )
+    early = rows["recorded_dttm"] < rows["admission_dttm"] - GRACE
+    late = rows["recorded_dttm"] > rows["discharge_dttm"] + GRACE
+    return (early | late).to_numpy()
 
 
 def build_episodes(hosp, resp):
     """One row per IMV episode: a run of consecutive IMV rows inside one hospitalization."""
-    # Mixed-case or padded categories: compare on the normalized value, never the raw string.
-    resp = resp.assign(device_category=resp["device_category"].str.strip())
-    is_imv = resp["device_category"].map(normalize_category_value) == "imv"
-    vented = resp.loc[is_imv, "hospitalization_id"].unique()
+    vented = resp.loc[is_imv(resp), "hospitalization_id"].unique()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)  # clifpy 2.1.0 on pandas 2.3
         filled = process_resp_support_waterfall(
@@ -108,7 +123,7 @@ def summarize(hosp, episodes):
         }
     )
     return {
-        "imv_summary": Table(summary, counts=["n"], partition=False),
+        "imv_summary": Table(summary, counts=["n"]),
         "imv_by_duration": Table(
             by_band.round(1),
             counts=["n_hospitalizations", "n_died"],
@@ -121,7 +136,18 @@ def summarize(hosp, episodes):
     }
 
 
+def checks(hosp, resp):
+    """One count of stays per doubt, on the tables as this script uses them. Zero means handled."""
+    imv = resp[is_imv(resp)]
+    n = {
+        "imv_rows_outside_stay": imv.loc[outside_stay(hosp, imv), "hospitalization_id"].nunique(),
+        "stays_missing_discharge_time": hosp["discharge_dttm"].isna().sum(),
+    }
+    table = pd.DataFrame({"check": list(n), "n": [int(v) for v in n.values()]})
+    return Table(table, counts=["n"])
+
+
 def run(config):
     hosp, resp = load_tables(config)
     episodes = build_episodes(hosp, resp)
-    return summarize(hosp, episodes)
+    return {**summarize(hosp, episodes), "checks": checks(hosp, resp)}

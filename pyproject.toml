@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Claude cookbook: agent-written analysis on data the agent is not allowed to see"
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11,<3.13"
 dependencies = [
     "clifpy==2.1.0",
     "claude-agent-sdk==0.2.190",
@@ -31,7 +31,7 @@ select = ["E", "F", "I", "W", "UP", "S", "B", "SIM"]  # S: bandit, as anthropics
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["icu_project"]
+pythonpath = ["icu_project", "."]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101"]  # pytest asserts

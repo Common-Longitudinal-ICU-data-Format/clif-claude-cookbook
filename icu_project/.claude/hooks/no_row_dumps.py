@@ -4,11 +4,10 @@
 Vendored from Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo,
 .claude/hooks/no-row-dumps.py at commit 9732ded43e80e3b1e442cebd2c024f48a648aafa.
 Changes from the source:
-  - protected paths are this project's: site_data, config/site.json, .claude/approved-scripts, and
-    the data_directory named in config/site.json;
+  - protected paths are this project's: site_data, config/site.json, and the data_directory
+    named in config/site.json;
   - the approved-script exemption is removed. In the source it let the agent's own shell run a
-    hash-pinned script on real data. Here the agent never runs on site data; a person does, and
-    run_at_site.py checks the hash list instead;
+    hash-pinned script on real data. Here the agent never runs on site data; a person does;
   - block messages name this project's commands.
 
 Registered on Read, Grep, Glob, Edit, Write, NotebookEdit and Bash. Exit 2 blocks, and the reason on
@@ -47,7 +46,7 @@ try:
     cwd = e.get("cwd") or str(root)
     home = os.path.expanduser("~")
 
-    protected = {n: resolve(root / n) for n in ("site_data", "config/site.json", ".claude/approved-scripts")}  # raw -> resolved
+    protected = {n: resolve(root / n) for n in ("site_data", "config/site.json")}  # raw -> resolved
     cfg = root / "config" / "site.json"
     if cfg.exists():
         d = (json.load(open(cfg)).get("data_directory") or "").rstrip("/")

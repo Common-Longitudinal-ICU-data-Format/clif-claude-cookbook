@@ -1,8 +1,14 @@
 {
   "label": "site",
   "data_directory": "site_data",
-  "filetype": "parquet",
   "timezone": "America/Chicago",
   "bundle_directory": "return",
-  "approved_scripts_only": true
+  "min_cell": 11,
+  "packages": ["clifpy", "pandas", "numpy"],
+  "cdm": {
+    "file": "clif_{table}.parquet",
+    "stay_key": "hospitalization_id",
+    "category_suffix": "_category",
+    "id_suffix": "_id"
+  }
 }

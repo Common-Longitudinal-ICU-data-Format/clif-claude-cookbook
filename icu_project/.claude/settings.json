@@ -4,8 +4,7 @@
       "Read(./site_data/**)",
       "Edit(./site_data/**)",
       "Read(./config/site.json)",
-      "Edit(./config/site.json)",
-      "Edit(./config/policy.json)",
+      "Edit(./config/**)",
       "Edit(./utils/release.py)",
       "Edit(./run_at_site.py)",
       "Edit(./.claude/**)"

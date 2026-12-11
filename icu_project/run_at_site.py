@@ -2,18 +2,22 @@
 
     uv run run_at_site.py --config config/site.json --script code/imv_episodes.py
 
-It runs the analysis script and writes a return bundle, whether the run succeeds or fails. Every
-file in the bundle goes through the release gate (utils/release.py):
+It runs the analysis script and writes a return bundle, whether the run succeeds or fails:
 
-    results/*.csv        aggregate tables that passed the gate
+    results/*.csv        aggregate tables that passed the release gate (utils/release.py)
     schema_report.json   column names, dtypes, empty columns, duplicate count, category names
     error.json           on failure: exception class, stage, and line numbers in project code
-    manifest.json        script hash, versions, status, threshold, and a checksum per file
+    manifest.json        status, script hash, package versions, threshold, what was released
+
+Before the bundle may leave, an outbound check reads the files as written, independently of the
+gate, and compares them with the site's own identifier values. If any line fails, the bundle is
+deleted.
 
 The exception message is never written, because messages quote data values. What the script
-prints through Python is swallowed; a script can still write to the terminal at the OS level, so
-copy the bundle, not the terminal. These checks catch mistakes, not a hostile script: reading the
-script before approving it is the control for that. Read the bundle before you copy it.
+prints is swallowed. Nothing here names a data model: the file pattern, the stay key and the
+category suffix come from the config's `cdm` block.
+
+Read the script before you run it, and read the bundle before you copy it back.
 """
 
 import argparse
@@ -24,58 +28,52 @@ import io
 import json
 import re
 import shutil
-import subprocess
 import sys
 import traceback
+from importlib import resources
 from importlib.metadata import version
 from pathlib import Path
 
 import pandas as pd
-from clifpy.data.loader import _get_demo_data_path
-from utils.release import POLICY, release, suppress
+from utils.release import DATE, IDENTIFYING, Rejected, release_table, suppress
 
 PROJECT = Path(__file__).resolve().parent
-APPROVED = PROJECT / ".claude" / "approved-scripts"  # written by a person, never by the agent
-PACKAGES = ("clifpy", "pandas", "numpy")
-SAFE_VALUE = re.compile(r"[A-Za-z][A-Za-z0-9 _/&().,+-]{0,60}")
+SAFE_VALUE = re.compile(r"[A-Za-z][A-Za-z0-9 _/&().,+-]{0,60}|\d{1,10}")
 
 
 def load_config(path):
     config = json.loads(Path(path).read_text())
     folder = config["data_directory"]
-    demo = folder == "clifpy:demo"  # the open demo that ships inside the clifpy wheel
-    config["data_directory"] = _get_demo_data_path() if demo else str(PROJECT / folder)
+    if folder.startswith("package:"):  # open demo data that ships inside an installed package
+        package, _, inside = folder.removeprefix("package:").partition("/")
+        config["data_directory"] = str(resources.files(package) / inside)
+    else:
+        config["data_directory"] = str(PROJECT / folder)
     return config
-
-
-def is_approved(script, digest):
-    """True when a person has added this exact file to .claude/approved-scripts after reading it."""
-    lines = APPROVED.read_text().splitlines() if APPROVED.exists() else []
-    return [digest, script] in [line.split() for line in lines]
 
 
 def schema_report(config, tables):
     """Structure only: what a debugger needs to know about the tables, with no row in it."""
-    report = {}
+    cdm, report = config["cdm"], {}
     for table in tables:
-        path = Path(config["data_directory"]) / f"clif_{table}.{config['filetype']}"
+        path = Path(config["data_directory"]) / cdm["file"].format(table=table)
         if not path.exists():
             report[table] = {"missing": True}
             continue
         df = pd.read_parquet(path)  # shortcut: reads the whole table; use DuckDB at site scale
-        # A value is named only when at least min_cell hospitalizations carry it. No counts are
-        # released: they could be subtracted from the result tables.
-        stays = df["hospitalization_id"] if "hospitalization_id" in df else df.index.to_series()
+        # A value is named only when at least min_cell stays carry it. No counts are released:
+        # they could be subtracted from the result tables.
+        stays = df[cdm["stay_key"]] if cdm["stay_key"] in df else df.index.to_series()
         categories = {}
-        for col in df.columns[df.columns.str.endswith("_category")]:
+        for col in df.columns[df.columns.str.endswith(cdm["category_suffix"])]:
             n_stays = stays.groupby(df[col]).nunique()
-            named = n_stays[n_stays >= POLICY["min_cell"]].index.astype(str)
+            named = n_stays[n_stays >= config["min_cell"]].index.astype(str)
             named = sorted(v for v in named if SAFE_VALUE.fullmatch(v))
             categories[col] = {"values": named, "other_values": len(named) < len(n_stays)}
         report[table] = {
             "columns": {col: str(dtype) for col, dtype in df.dtypes.items()},
             "all_null_columns": [col for col in df.columns if df[col].isna().all()],
-            "duplicate_rows": suppress(df.duplicated().sum()),
+            "duplicate_rows": suppress(df.duplicated().sum(), config["min_cell"]),
             "categories": categories,
         }
     return report
@@ -87,13 +85,8 @@ def error_report(exc, script):
     for frame in traceback.extract_tb(exc.__traceback__):
         path = Path(frame.filename).resolve()
         if path.is_relative_to(PROJECT) and ".venv" not in path.parts:
-            frames.append(
-                {
-                    "file": path.relative_to(PROJECT).as_posix(),
-                    "line": frame.lineno,
-                    "function": frame.name,
-                }
-            )
+            file = path.relative_to(PROJECT).as_posix()
+            frames.append({"file": file, "line": frame.lineno, "function": frame.name})
     stages = [f["function"] for f in frames if f["file"] == script and f["function"] != "run"]
     name = type(exc).__name__
     return {
@@ -103,79 +96,114 @@ def error_report(exc, script):
     }
 
 
-def git_commit():
-    out = subprocess.run(
-        ["git", "rev-parse", "HEAD"],  # noqa: S607 - git from the person's PATH, fixed arguments
-        cwd=PROJECT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return out.stdout.strip() or None
+def write_json(bundle, name, content):
+    (bundle / name).write_text(json.dumps(content, indent=2) + "\n")
+    return {"file": name, "status": "released"}
+
+
+def outbound_check(bundle, config, tables):
+    """A second look at the bundle as written. Return {check: passed}; every check must pass."""
+    cdm, small = config["cdm"], {str(n) for n in range(1, config["min_cell"])}
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    listed = {f["file"]: f for f in manifest["files"] if f["status"] == "released"}
+    present = {p.relative_to(bundle).as_posix() for p in bundle.rglob("*") if p.is_file()}
+    text = "\n".join((bundle / name).read_text() for name in sorted(present))
+    csvs = {
+        n: pd.read_csv(bundle / n, dtype=str, keep_default_na=False)
+        for n in listed
+        if n[-4:] == ".csv"
+    }
+    ids = set()  # every identifier value in the tables the script read, 5 characters or longer
+    for table in tables:
+        path = Path(config["data_directory"]) / cdm["file"].format(table=table)
+        df = pd.read_parquet(path) if path.exists() else pd.DataFrame()
+        for col in df.columns[df.columns.str.endswith(cdm["id_suffix"])]:
+            ids.update(v for v in df[col].dropna().astype(str).unique() if len(v) >= 5)
+    return {
+        "only the files the manifest lists, CSV and JSON": present == {*listed, "manifest.json"}
+        and all(name.endswith((".csv", ".json")) for name in present),
+        f"no count from 1 to {config['min_cell'] - 1} in a result table": not any(
+            df[listed[n]["counts"]].isin(small).any().any() for n, df in csvs.items()
+        ),
+        "no column named like an identifier, a date or a free-text field": not any(
+            IDENTIFYING.search(col) for df in csvs.values() for col in df.columns
+        ),
+        "no date or time anywhere in the bundle": not DATE.search(text),
+        "no identifier value from the site's tables anywhere in the bundle": ids.isdisjoint(
+            re.findall(r"[\w-]+", text)
+        ),
+    }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", required=True)
-    parser.add_argument("--script", default="code/imv_episodes.py")
+    parser.add_argument("--script", required=True)
     args = parser.parse_args(argv)
 
     config = load_config(PROJECT / args.config)
     script = (PROJECT / args.script).resolve()
     if not script.is_relative_to(PROJECT):
-        print(
-            f"not run: the script must be inside {PROJECT.name}/, so its hash and lines are known"
-        )
+        print(f"not run: the script must be inside {PROJECT.name}/")
         return 2
-    name = script.relative_to(PROJECT).as_posix()  # one spelling, whatever was typed
-    digest = hashlib.sha256(script.read_bytes()).hexdigest()
-    if config["approved_scripts_only"] and not is_approved(name, digest):
-        print(
-            f"not run: {name} is not approved. Read it, then add this line to "
-            f".claude/approved-scripts:\n{digest}  {name}"
-        )
-        return 2
+    name = script.relative_to(PROJECT).as_posix()
 
     bundle = PROJECT / config["bundle_directory"]
     shutil.rmtree(bundle, ignore_errors=True)  # each run replaces the last bundle
-    files, tables, status = [], (), "ok"
+    (bundle / "results").mkdir(parents=True)
+    files, tables, status, hidden = [], (), "ok", 0
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             spec = importlib.util.spec_from_file_location("analysis", script)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             tables = tuple(module.TABLES)
-            results = module.run(config)
-        files = [release(bundle, f"results/{name}.csv", t) for name, t in results.items()]
-        if any(f["status"] == "rejected" for f in files):
-            status = "rejected by the gate"
+            results = dict(module.run(config))
     except (Exception, SystemExit) as exc:  # a script must not exit past the bundle
-        status = "failed"
-        shutil.rmtree(bundle, ignore_errors=True)  # no result written before the failure stays
-        files = [release(bundle, "error.json", error_report(exc, name))]
+        status, results = "failed", {}
+        files.append(write_json(bundle, "error.json", error_report(exc, name)))
+    for key, table in results.items():
+        valid = isinstance(key, str) and re.fullmatch(r"[a-z][a-z_]*", key)  # a name can carry data
+        file = f"results/{key}.csv" if valid else "(invalid name)"
+        try:
+            if not valid:
+                raise Rejected("file name")
+            out, n_hidden = release_table(table, config["min_cell"])
+            out.to_csv(bundle / file, index=False, lineterminator="\n")
+            record = {"file": file, "status": "released", "counts": list(table.counts)}
+            files.append({**record, "cells_suppressed": n_hidden})
+            hidden += n_hidden
+        except Exception as exc:  # fail closed: anything the gate cannot check stays home
+            reason = str(exc) if isinstance(exc, Rejected) else "could not be checked"
+            files.append({"file": file, "status": "rejected", "reason": reason})
+            status = "rejected by the gate"
     try:
         schema = schema_report(config, tables)
     except Exception:  # structure only, and never at the cost of the bundle
         schema = {"schema_report": "could not be built"}
-    files.append(release(bundle, "schema_report.json", schema))
+    files.append(write_json(bundle, "schema_report.json", schema))
     manifest = {
         "status": status,
         "config": config["label"],
         "script": name,
-        "script_sha256": digest,
-        "git_commit": git_commit(),
-        "packages": {p: version(p) for p in PACKAGES},
-        "min_cell": POLICY["min_cell"],
-        "suppress_zeros": POLICY["suppress_zeros"],
-        "cells_suppressed": sum(f.get("cells_suppressed", 0) for f in files),
+        "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest(),
+        "packages": {p: version(p) for p in config["packages"]},
+        "min_cell": config["min_cell"],
+        "cells_suppressed": hidden,
         "files": files,
     }
-    record = release(bundle, "manifest.json", manifest)
-    if record["status"] != "released":
-        shutil.rmtree(bundle, ignore_errors=True)
-        print(f"not returned: the gate rejected the manifest ({record['reason']}); bundle removed")
-        return 3
+    write_json(bundle, "manifest.json", manifest)
+    try:
+        checks = outbound_check(bundle, config, tables)
+    except Exception:  # fail closed: a bundle that cannot be checked does not leave
+        checks = {"the outbound check ran": False}
     print(f"{status}: {len(files) + 1} files written to {config['bundle_directory']}/")
+    for check, passed in checks.items():
+        print(f"  {'pass' if passed else 'FAIL'}  {check}")
+    if not all(checks.values()):
+        shutil.rmtree(bundle)
+        print("not returned: the outbound check failed, so the bundle was deleted")
+        return 3
     return 0 if status == "ok" else 1
 
 

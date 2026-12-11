@@ -1,8 +1,14 @@
 {
   "label": "demo",
-  "data_directory": "clifpy:demo",
-  "filetype": "parquet",
+  "data_directory": "package:clifpy/data/clif_demo",
   "timezone": "UTC",
   "bundle_directory": "output/final_no_phi",
-  "approved_scripts_only": false
+  "min_cell": 11,
+  "packages": ["clifpy", "pandas", "numpy"],
+  "cdm": {
+    "file": "clif_{table}.parquet",
+    "stay_key": "hospitalization_id",
+    "category_suffix": "_category",
+    "id_suffix": "_id"
+  }
 }
