@@ -19,3 +19,6 @@ icu_project/return/
 
 # rendered copies of the notebook
 *.html
+
+# local working notes
+PLAN.md

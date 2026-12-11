@@ -1,6 +1,6 @@
 # CLIF Claude cookbook
 
-A short, public Claude cookbook co-built by the CLIF consortium and Anthropic (Nathan Eagle, Beneficial Deployments). Anthropic reviews it before publishing. Owner: Kaveri Chhikara. PI: Will Parker. The gap map and open questions are in `PLAN.md`; its status block says which sections the build has replaced.
+A short, public Claude cookbook co-built by the CLIF consortium and Anthropic (Nathan Eagle, Beneficial Deployments). Anthropic reviews it before publishing. Owner: Kaveri Chhikara. PI: Will Parker.
 
 ## The recipe
 
