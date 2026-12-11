@@ -106,7 +106,7 @@ def test_the_loop_round_by_round(run):
     }
     assert read(site, "imv_summary")["hospitalizations_with_imv"] == "100"
 
-    code, site = run(REFERENCE / "round_2.py", "site")  # that one fixed; the reader's confirmed
+    code, site = run(REFERENCE / "round_2.py", "site")  # that one fixed; the analyst's confirmed
     assert code == 0
     assert read(site, "checks")["imv_rows_outside_stay"] == "0"
     assert read(site, "checks")["imv_stays_in_line_only"] == "40"

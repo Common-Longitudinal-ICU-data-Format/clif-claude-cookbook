@@ -71,6 +71,9 @@ out fine costs one line.
   site's count with the demo's and decides whether the doubt is confirmed. You do not decide.
 - File a doubt only for what the schema report cannot show. Do not fix a doubt before the site
   confirms it.
+- `clifpy.normalize_category_value` is for `*_category` columns. Compare any other text column,
+  such as a `*_name`, on `.str.strip().str.lower()`: the normalizer rewrites punctuation, so a
+  comparison against the raw spelling matches nothing and the check reads 0 everywhere.
 - When you fix a confirmed doubt, change how the script handles the case. Do not change what the
   check counts: a check rewritten to pass proves nothing.
 

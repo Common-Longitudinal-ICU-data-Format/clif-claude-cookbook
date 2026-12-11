@@ -8,7 +8,7 @@ For any group whose patient data cannot leave their site:
 
 1. An agent builds and debugs an analysis on demo data in a common data model.
 2. The same code runs on real data behind the site's firewall. A human runs it; no agent is present.
-3. Only a gated bundle of aggregates and a sanitized run report comes back to the agent, which fixes what broke.
+3. Only a checked bundle comes back to the agent: gated aggregates and a schema report with no rows. The agent fixes what broke.
 4. Repeat until it runs clean on real data.
 
 CLIF and the clifpy demo data are the worked example. A short section carries the pattern to OMOP. The ETL-validation cookbook is out of scope.
@@ -21,6 +21,7 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 - **Reruns from a clean machine.** Pinned versions, committed `uv.lock`, documented setup, no step that depends on a local path or a private repo.
 - **Short.** A cookbook, not a manual: about 40 cells and 2,600 words of prose, the size of Anthropic's "Unblocking Code Review" cookbook, which this one is modelled on.
 - **No data model in the machinery.** `run_at_site.py` and `utils/release.py` never name CLIF; they read the `cdm` block in the config. A test enforces it.
+- **Failures become tests.** When a run goes wrong, the fix is a deterministic check in code (the proof rule, the fix rule, the outbound check, a test), not only another line of instruction to the agent.
 - **No pushes or PRs without Kaveri's yes.** That includes this repo and every upstream repo named in the plan.
 
 ## House format (anthropics/claude-cookbooks)

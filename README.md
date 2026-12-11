@@ -8,29 +8,28 @@ data. This cookbook shows a loop that lets an agent do the writing and the fixin
 seeing a patient row:
 
 1. The agent builds and debugs the analysis on open demo data in a common data model.
-2. A person runs the same code on the real data, behind the firewall. No agent is present.
-3. Only a checked bundle comes back: aggregate tables with small counts suppressed, and a run
-   report with no data values in it.
-4. The agent files its doubts, each with a check. Code decides which the site run confirmed, the
-   agent fixes those, and the loop repeats until a fix rule passes.
+2. A site analyst runs the same code on the real data, behind the firewall. No agent is present.
+3. Only a checked bundle comes back: result tables of counts and medians with small groups hidden,
+   and a schema report on the tables' structure. No row comes back.
+4. The agent files its doubts, each with a deterministic check that counts. Code decides which the
+   site run confirmed, the agent fixes those, and the loop repeats until a fix rule passes.
 
-![The loop: the agent writes code on demo data, only the code crosses to the site, a person runs it there, and only a checked bundle of aggregates comes back.](images/loop.png)
+![One round: the agent writes, the site analyst runs, code audits and decides, the agent fixes.](images/round.png)
 
-Code crosses to the data. Data never crosses to the model.
+Code crosses to the data. Rows never cross to the model.
 
 The worked example counts invasive mechanical ventilation episodes and in-hospital mortality by
 ventilation duration, on the [CLIF](https://clif-icu.com) format with
-[clifpy](https://pypi.org/project/clifpy/). A short section carries the pattern to OMOP.
+[clifpy](https://pypi.org/project/clifpy/). A short section shows what a port to OMOP needs.
 
 ## What you'll learn
 
-- Keep an Agent SDK agent away from data it must not read with project rules, deny rules, a hook
-  and a sandbox, and test each one.
-- Return only gated aggregates and a sanitized run report from a site run, and check the bundle in
-  code before it leaves.
-- Have the agent file its doubts, each with a check, and decide in your own code which are
-  confirmed and when a fix stands.
-- Carry the pattern to another common data model by changing four config values.
+- Keep an Agent SDK agent away from data it must not read with deny rules, a hook and a sandbox,
+  and test each one.
+- Return only checked aggregates and a schema report from a site run.
+- Have the agent list what it could not verify as checks that count, and let your own code decide
+  which are real and when a fix stands.
+- See what a port to another data model needs: four config values and your own content.
 
 ## Prerequisites
 
@@ -46,8 +45,8 @@ uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analys
   --ClearMetadataPreprocessor.enabled=True --ClearMetadataPreprocessor.clear_notebook_metadata=False
 ```
 
-Every cell runs without an API key: committed reference scripts, one per round, stand in for the
-agent, and the run takes under a minute.
+Every cell runs without an API key: committed reference scripts, one per round, take the agent's
+place, and the run takes under a minute.
 
 To have the agent write and fix the code itself, put your key in a `.env` file in this folder
 before the last command:
@@ -56,9 +55,12 @@ before the last command:
 echo "ANTHROPIC_API_KEY=sk-ant-..." > .env
 ```
 
-A run with the agent takes several minutes and costs about $1. `.env` is in `.gitignore`. It
+A run with the agent takes several minutes and costs under $1. `.env` is in `.gitignore`. It
 works in a temporary copy of `icu_project/`, with its shell in an OS sandbox (on Linux this needs
-`bubblewrap` and `socat`). The site is a second temporary folder that the agent is denied. The two
+`bubblewrap` and `socat`; the run stops if the sandbox cannot start). The site is a second
+temporary folder that the agent is denied. The agent's choices vary between runs, so the rounds
+may not match the committed outputs line for line; the last round repeats until the fix rule
+passes, for at most three more rounds. The two
 flags keep run timings out of the committed notebook.
 
 ## What is in here
@@ -67,11 +69,13 @@ flags keep run timings out of the committed notebook.
 |---|---|
 | `sensitive_data_analysis.ipynb` | The cookbook. |
 | `icu_project/` | The project that travels to the site: the agent's rules and task, configs, settings and hook. |
-| `icu_project/run_at_site.py` | The one command a person runs on the site data. It writes the bundle and runs the outbound check. |
+| `icu_project/run_at_site.py` | The one command the site analyst runs on the site data. It writes the bundle and runs the outbound check. |
 | `icu_project/utils/release.py` | The release gate. Every result table passes through it. |
 | `icu_project/config/` | One config per side. Each holds `min_cell` and the `cdm` block of data-model names. |
 | `stand_in_site.py` | Builds the stand-in site: the demo data with six planted faults and a canary. |
 | `prompts/` | The three prompts the notebook prints and sends. |
+| `images/` | The two figures, with their SVG sources. |
+| `icu_project/code/` | Empty on purpose. The agent writes the analysis script here during a run. |
 | `reference/` | The agent's script as committed copies, one per round, for runs without a key. |
 | `tests/` | Tests for the gate, the runner, the hook, the loop round by round, and the notebook's format. |
 

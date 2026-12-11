@@ -1,7 +1,7 @@
 """IMV episodes, their duration, and in-hospital mortality by duration band (TASK.md).
 
 Reference copy of what the agent writes, so the notebook can replay the loop without an API key.
-Round 3: the site run confirmed the reader's doubt, so in-line nebulizer rows are dropped
+Round 3: the site run confirmed the site analyst's doubt, so in-line nebulizer rows are dropped
 before episodes are built.
 """
 
