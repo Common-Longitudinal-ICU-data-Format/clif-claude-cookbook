@@ -46,13 +46,18 @@ Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_e
 | imv_episodes | episodes |
 | died_in_hospital | hospitalizations with IMV that died |
 
-`imv_by_duration`, one row per band, count columns `n_hospitalizations` and `n_died`:
+`imv_by_duration`, one row per band, count columns `n_hospitalizations`, `n_died` and
+`n_with_hours_to_imv`:
 
-| duration_band | n_hospitalizations | n_died | pct_died | median_imv_hours | median_hours_to_imv |
-|---|---|---|---|---|---|
+| duration_band | n_hospitalizations | n_died | pct_died | median_imv_hours | n_with_hours_to_imv | median_hours_to_imv |
+|---|---|---|---|---|---|---|
 
-`pct_died` depends on both counts. The medians depend on `n_hospitalizations`. Declare that in
-the `Table` so the gate blanks the right cells. Round derived values to one decimal.
+A statistic depends on the count of stays that actually went into it, which is not always the
+size of its group. `pct_died` depends on `n_hospitalizations` and `n_died`. `median_imv_hours`
+depends on `n_hospitalizations`. `median_hours_to_imv` depends on `n_with_hours_to_imv`, the
+number of stays in the band whose time to IMV is not missing: a median over one measured stay
+is that patient's value. Declare each in the `Table` so the gate blanks the right cells. Round
+derived values to one decimal.
 
 ## Doubts and checks
 
@@ -86,6 +91,6 @@ out fine costs one line.
 | imv_episodes | 65 |
 | died_in_hospital | 13 |
 
-Bands hold 24, 15 and 20 hospitalizations. Every `n_died` cell is under 11, so the released file
-shows `<11` there and an empty `pct_died`. Every check reads 0. The run prints a status line and
+Bands hold 24, 15 and 20 hospitalizations. The 13 deaths split so that every band's `n_died` is
+under 11, so the released file shows `<11` there and an empty `pct_died`. Every check reads 0. The run prints a status line and
 the outbound checks, and exits 0.

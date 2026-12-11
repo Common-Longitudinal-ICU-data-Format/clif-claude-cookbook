@@ -63,6 +63,22 @@ may not match the committed outputs line for line; the last round repeats until 
 passes, for at most three more rounds. The two
 flags keep run timings out of the committed notebook.
 
+Once `.env` holds a key, every run of the notebook uses it. For a run without the agent, put
+`ANTHROPIC_API_KEY=` (empty) in front of the command.
+
+### What a good run looks like
+
+- With a key, the guards cell shows three `REFUSED` lines, one per guard. Without one, that
+  cell is skipped.
+- The last verdict table shows `pass` on all five lines of the fix rule.
+- "The last site bundle equals the final script's demo results: True".
+- In the table of planted faults, the "final script" column reads "same as on clean data" on
+  every row.
+- "canary among them: False".
+
+The rounds in between differ from run to run. If a run ends another way, please open an issue
+with the last verdict table and the table of planted faults. Neither holds any data.
+
 ## What is in here
 
 | Path | What it is |

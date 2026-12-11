@@ -195,3 +195,33 @@ def test_schema_report_follows_the_config_to_another_data_model(scratch):
     }
     report = run_at_site.schema_report(config, ["visit_occurrence"])["visit_occurrence"]
     assert report["categories"] == {"visit_concept_id": {"values": ["9201"], "other_values": True}}
+
+
+def test_a_run_that_cannot_start_leaves_no_bundle_behind(run, scratch):
+    code, bundle = run(REFERENCE / "round_3.py", "demo")
+    assert code == 0 and bundle.exists()  # the last good bundle
+    config = str((scratch / "demo.json").relative_to(PROJECT))
+    code = run_at_site.main(["--config", config, "--script", "code/no_such_script.py"])
+    assert code == 2
+    assert not bundle.exists() and not bundle.with_name(bundle.name + ".staging").exists()
+
+
+def test_a_median_is_blanked_when_few_rows_went_into_it():
+    df = {"band": ["a"], "n": [12], "n_measured": [1], "median_hours": [3.5]}
+    out, _ = gate(df, counts=("n", "n_measured"), derived={"median_hours": ["n_measured"]})
+    assert out["n"].tolist() == ["12"] and out["median_hours"].tolist() == [""]
+
+
+@pytest.mark.parametrize("round_number", range(4))
+def test_the_time_to_imv_median_names_the_stays_behind_it(round_number):
+    source = (REFERENCE / f"round_{round_number}.py").read_text()
+    assert '"median_hours_to_imv": ["n_with_hours_to_imv"]' in source
+
+
+def test_schema_report_names_no_category_when_stays_cannot_be_counted(scratch):
+    folder = scratch / "no_stay_key"
+    folder.mkdir()
+    pd.DataFrame({"unit_category": ["icu"] * 30}).to_parquet(folder / "t.parquet")
+    cdm = dict(file="{table}.parquet", stay_key="stay_id", category_suffix="_category")
+    config = {"data_directory": str(folder), "min_cell": 11, "cdm": {**cdm, "id_suffix": "_id"}}
+    assert run_at_site.schema_report(config, ["t"])["t"]["categories"] == {}

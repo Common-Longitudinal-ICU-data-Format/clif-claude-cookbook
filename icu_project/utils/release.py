@@ -47,7 +47,9 @@ class Table:
 
     counts   the count columns. Required.
     derived  {column: [count columns it is computed from]}. A derived value is blanked when any of
-             those counts is hidden. Every number that is not a count is listed here.
+             those counts is hidden. Every number that is not a count is listed here. Name the
+             count of rows that went into the value, not the size of its group: a median over
+             one non-missing value is that person's value.
     """
 
     df: pd.DataFrame

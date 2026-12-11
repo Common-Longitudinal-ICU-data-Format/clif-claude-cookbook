@@ -82,6 +82,7 @@ def summarize(hosp, episodes):
             n_hospitalizations=("died", "size"),
             n_died=("died", "sum"),
             median_imv_hours=("imv_hours", "median"),
+            n_with_hours_to_imv=("hours_to_imv", "count"),  # the stays behind the next median
             median_hours_to_imv=("hours_to_imv", "median"),
         )
         .reset_index()
@@ -108,11 +109,11 @@ def summarize(hosp, episodes):
         "imv_summary": Table(summary, counts=["n"]),
         "imv_by_duration": Table(
             by_band.round(1),
-            counts=["n_hospitalizations", "n_died"],
+            counts=["n_hospitalizations", "n_died", "n_with_hours_to_imv"],
             derived={
                 "pct_died": ["n_hospitalizations", "n_died"],
                 "median_imv_hours": ["n_hospitalizations"],
-                "median_hours_to_imv": ["n_hospitalizations"],
+                "median_hours_to_imv": ["n_with_hours_to_imv"],
             },
         ),
     }

@@ -1,9 +1,12 @@
 """The notebook against the house format of anthropics/claude-cookbooks, and the agent's docs
 against what run_at_site.py actually requires. Static checks; no kernel, no API key."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 NB = json.loads((ROOT / "sensitive_data_analysis.ipynb").read_text())
@@ -53,6 +56,41 @@ def test_outputs_kept_with_no_errors_local_paths_or_timing():
     assert printing and all(
         c.get("outputs") for c in printing
     )  # a cell that prints kept its output
+
+
+def test_outputs_carry_nothing_from_stderr():
+    streams = [out for cell in CODE for out in cell.get("outputs", []) if "name" in out]
+    assert all(out["name"] == "stdout" for out in streams), "a tool's own notices were saved"
+
+
+def test_the_fix_rule_needs_a_fresh_count_for_every_doubt():
+    """Run the notebook's own judge() on made-up counts."""
+    seen = {"demo": {}, "return": {}, "doubts": {}}
+    ns = dict(table=lambda bundle, name: pd.DataFrame(), run_demo=lambda: None, DEMO="demo")
+    ns |= dict(AGENT=ROOT, sealed={}, hashlib=hashlib, code=0, doubts=lambda: seen["doubts"])
+    exec(next(text(c) for c in CODE if "def judge(" in text(c)), ns)  # noqa: S102, our own cell
+    ns["counts"] = lambda bundle, name: seen[bundle] if name == "checks" else ns["ACCEPTANCE"]
+    judge, ledger = ns["judge"], ns["LEDGER"]
+
+    def verdict(doubt, demo="0", site="0", declared=True):
+        seen["doubts"] = {d: "" for d in [*ledger, doubt]}
+        seen["demo"] = {d: "0" for d in seen["doubts"]} | {doubt: demo}
+        seen["return"] = {d: "0" for d in seen["doubts"]} | {doubt: site}
+        if site is None or not declared:
+            del seen["return"][doubt]  # no count came back for it
+        if not declared:
+            del seen["doubts"][doubt]  # the script does not declare it
+        _, done = judge(0)
+        return ledger[doubt]["verdict"], done
+
+    assert verdict("a") == ("cleared", True)
+    assert verdict("a", site=None) == ("not tested", False)  # its check did not come back
+    assert verdict("a") == ("cleared", True)
+    ledger["b"] = {"filed by": "site analyst", "verdict": "not tested"}  # filed before the agent
+    assert verdict("b", declared=False) == ("not tested", False)  # the agent left it out
+    assert verdict("b")[0].startswith("bad check") and not verdict("b")[1]  # the analyst saw it
+    assert verdict("b", site="40") == ("confirmed", False)
+    assert verdict("b") == ("fixed", True)
 
 
 def test_agent_runs_through_the_sdk_with_project_settings():

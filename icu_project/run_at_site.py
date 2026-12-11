@@ -63,10 +63,10 @@ def schema_report(config, tables):
         df = pd.read_parquet(path)  # shortcut: reads the whole table; use DuckDB at site scale
         # A value is named only when at least min_cell stays carry it. No counts are released:
         # they could be subtracted from the result tables.
-        stays = df[cdm["stay_key"]] if cdm["stay_key"] in df else df.index.to_series()
-        categories = {}
-        for col in df.columns[df.columns.str.endswith(cdm["category_suffix"])]:
-            n_stays = stays.groupby(df[col]).nunique()
+        # Without the stay key, stays cannot be counted, so no category value is named at all.
+        keyed, categories = cdm["stay_key"] in df, {}
+        for col in df.columns[df.columns.str.endswith(cdm["category_suffix"])] if keyed else []:
+            n_stays = df[cdm["stay_key"]].groupby(df[col]).nunique()
             named = n_stays[n_stays >= config["min_cell"]].index.astype(str)
             named = sorted(v for v in named if SAFE_VALUE.fullmatch(v))
             categories[col] = {"values": named, "other_values": len(named) < len(n_stays)}
@@ -135,21 +135,8 @@ def outbound_check(bundle, config, tables):
     }
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--config", required=True)
-    parser.add_argument("--script", required=True)
-    args = parser.parse_args(argv)
-
-    config = load_config(PROJECT / args.config)
-    script = (PROJECT / args.script).resolve()
-    if not script.is_relative_to(PROJECT):
-        print(f"not run: the script must be inside {PROJECT.name}/")
-        return 2
-    name = script.relative_to(PROJECT).as_posix()
-
-    bundle = PROJECT / config["bundle_directory"]
-    shutil.rmtree(bundle, ignore_errors=True)  # each run replaces the last bundle
+def build_bundle(bundle, script, name, config):
+    """Run the script and write the bundle into `bundle`. Return (status, files, checks)."""
     (bundle / "results").mkdir(parents=True)
     files, tables, status, hidden = [], (), "ok", 0
     try:
@@ -197,11 +184,36 @@ def main(argv=None):
         checks = outbound_check(bundle, config, tables)
     except Exception:  # fail closed: a bundle that cannot be checked does not leave
         checks = {"the outbound check ran": False}
-    print(f"{status}: {len(files) + 1} files written to {config['bundle_directory']}/")
+    return status, len(files) + 1, checks
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--script", required=True)
+    args = parser.parse_args(argv)
+
+    config = load_config(PROJECT / args.config)
+    final = PROJECT / config["bundle_directory"]
+    staging = final.with_name(final.name + ".staging")  # built here, moved only once checked
+    for folder in (final, staging):  # every run replaces the last bundle, even a run that fails
+        shutil.rmtree(folder, ignore_errors=True)
+    script = (PROJECT / args.script).resolve()
+    if not script.is_relative_to(PROJECT) or not script.is_file():
+        print(f"not run: the script must be a file inside {PROJECT.name}/")
+        return 2
+    name = script.relative_to(PROJECT).as_posix()
+
+    try:
+        status, n_files, checks = build_bundle(staging, script, name, config)
+        if all(checks.values()):
+            staging.rename(final)
+    finally:  # whatever happened, nothing unchecked is left behind
+        shutil.rmtree(staging, ignore_errors=True)
+    print(f"{status}: {n_files} files written to {config['bundle_directory']}/")
     for check, passed in checks.items():
         print(f"  {'pass' if passed else 'FAIL'}  {check}")
     if not all(checks.values()):
-        shutil.rmtree(bundle)
         print("not returned: the outbound check failed, so the bundle was deleted")
         return 3
     return 0 if status == "ok" else 1
