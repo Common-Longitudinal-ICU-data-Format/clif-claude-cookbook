@@ -68,10 +68,14 @@ out fine costs one line.
 - `DOUBTS = {"check_name": "one sentence saying what could be wrong and why the demo cannot
   show it"}`. Names are lower-case words joined by underscores. File two or three of your own.
   A doubt filed at the site is extra. Never remove a doubt or its check, even a cleared one.
-- `checks` is a table with one row per doubt: columns `check` and `n`, count column `n`. `n` is
-  the number of hospitalizations the doubt would affect, **counted on the tables as your script
-  uses them**. So it reads 0 where nothing is wrong, and 0 again once your script handles the
-  case.
+- Each doubt has one check: a top-level function `check_<name>(...)` that returns the number of
+  hospitalizations the doubt would affect, **counted on the tables as your script uses them**. So
+  it reads 0 where nothing is wrong, and 0 again once your script handles the case.
+- `checks` is a table with one row per doubt: columns `check` and `n`, count column `n`, each `n`
+  the result of that doubt's function.
+- A check is sealed when you file it. Code outside your reach compares every check function with
+  its first version after every round, and a changed one fails the round. The one exception is a
+  check that code has called a bad check: correct that one.
 - A check must read 0 on the demo. That is its control. Code outside your reach compares the
   site's count with the demo's and decides whether the doubt is confirmed. You do not decide.
 - File a doubt only for what the schema report cannot show. Do not fix a doubt before the site
@@ -79,8 +83,10 @@ out fine costs one line.
 - `clifpy.normalize_category_value` is for `*_category` columns. Compare any other text column,
   such as a `*_name`, on `.str.strip().str.lower()`: the normalizer rewrites punctuation, so a
   comparison against the raw spelling matches nothing and the check reads 0 everywhere.
-- When you fix a confirmed doubt, change how the script handles the case. Do not change what the
-  check counts: a check rewritten to pass proves nothing.
+- When you fix a confirmed doubt, change how the script handles the case, never the check
+  function: a check rewritten to pass proves nothing.
+- After a site run you may file a new doubt for a number in the bundle that looks implausible.
+  That is the only way your reading of the results counts: as a check, not as a verdict.
 
 ## Acceptance on the demo data
 

@@ -65,9 +65,10 @@ def test_outputs_carry_nothing_from_stderr():
 
 def test_the_fix_rule_needs_a_fresh_count_for_every_doubt():
     """Run the notebook's own judge() on made-up counts."""
-    seen = {"demo": {}, "return": {}, "doubts": {}}
+    seen = {"demo": {}, "return": {}, "doubts": {}, "code": {}}
     ns = dict(table=lambda bundle, name: pd.DataFrame(), run_demo=lambda: None, DEMO="demo")
     ns |= dict(AGENT=ROOT, sealed={}, hashlib=hashlib, code=0, doubts=lambda: seen["doubts"])
+    ns["check_code"] = lambda: {d: seen["code"].get(d, "v1") for d in seen["doubts"]}
     exec(next(text(c) for c in CODE if "def judge(" in text(c)), ns)  # noqa: S102, our own cell
     ns["counts"] = lambda bundle, name: seen[bundle] if name == "checks" else ns["ACCEPTANCE"]
     judge, ledger = ns["judge"], ns["LEDGER"]
@@ -91,6 +92,15 @@ def test_the_fix_rule_needs_a_fresh_count_for_every_doubt():
     assert verdict("b")[0].startswith("bad check") and not verdict("b")[1]  # the analyst saw it
     assert verdict("b", site="40") == ("confirmed", False)
     assert verdict("b") == ("fixed", True)
+    seen["code"]["a"] = "rewritten to pass"  # a filed check is sealed
+    assert verdict("a") == ("cleared", False)
+    del seen["code"]["a"]
+    assert verdict("a") == ("cleared", True)
+    assert verdict("c", demo="5")[0].startswith("bad check")
+    seen["code"]["c"] = "corrected"  # code called it a bad check, so it may change, once
+    assert verdict("c") == ("cleared", True)
+    seen["code"]["c"] = "rewritten again"
+    assert not verdict("c")[1]
 
 
 def test_agent_runs_through_the_sdk_with_project_settings():

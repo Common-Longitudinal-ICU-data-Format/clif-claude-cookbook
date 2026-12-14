@@ -55,7 +55,7 @@ before the last command:
 echo "ANTHROPIC_API_KEY=sk-ant-..." > .env
 ```
 
-A run with the agent takes several minutes and costs under $1. `.env` is in `.gitignore`. It
+A run with the agent takes about 3 minutes and costs under $1. `.env` is in `.gitignore`. It
 works in a temporary copy of `icu_project/`, with its shell in an OS sandbox (on Linux this needs
 `bubblewrap` and `socat`; the run stops if the sandbox cannot start). The site is a second
 temporary folder that the agent is denied. The agent's choices vary between runs, so the rounds

@@ -18,7 +18,7 @@ BANDS = ["<24 h", "24 to 96 h", ">96 h"]
 HOSP_COLUMNS = ["hospitalization_id", "admission_dttm", "discharge_dttm", "discharge_category"]
 GRACE = pd.Timedelta(hours=24)  # charting runs a few hours past the discharge timestamp
 
-# What this script cannot settle on the demo. Each has a count in the `checks` table.
+# What this script cannot settle on the demo. Each has a check function below.
 DOUBTS = {
     "imv_rows_outside_stay": "Ventilator rows filed under another encounter would make a stay "
     "look ventilated. The schema report cannot show this.",
@@ -119,15 +119,19 @@ def summarize(hosp, episodes):
     }
 
 
+def check_imv_rows_outside_stay(hosp, resp):
+    imv = resp[is_imv(resp)]
+    return imv.loc[outside_stay(hosp, imv), "hospitalization_id"].nunique()
+
+
+def check_stays_missing_discharge_time(hosp, resp):
+    return hosp["discharge_dttm"].isna().sum()
+
+
 def checks(hosp, resp):
     """One count of stays per doubt, on the tables as this script uses them. Zero means handled."""
-    imv = resp[is_imv(resp)]
-    n = {
-        "imv_rows_outside_stay": imv.loc[outside_stay(hosp, imv), "hospitalization_id"].nunique(),
-        "stays_missing_discharge_time": hosp["discharge_dttm"].isna().sum(),
-    }
-    table = pd.DataFrame({"check": list(n), "n": [int(v) for v in n.values()]})
-    return Table(table, counts=["n"])
+    n = {name: int(globals()[f"check_{name}"](hosp, resp)) for name in DOUBTS}
+    return Table(pd.DataFrame({"check": list(n), "n": list(n.values())}), counts=["n"])
 
 
 def run(config):
