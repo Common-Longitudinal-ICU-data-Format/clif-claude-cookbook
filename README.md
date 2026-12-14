@@ -7,14 +7,19 @@ firewall. Analysis code still has to be written, and it still breaks the first t
 data. This cookbook shows a loop that lets an agent do the writing and the fixing without ever
 seeing a patient row:
 
-1. The agent builds and debugs the analysis on open demo data in a common data model.
-2. A site analyst runs the same code on the real data, behind the firewall. No agent is present.
-3. Only a checked bundle comes back: result tables of counts and medians with small groups hidden,
-   and a schema report on the tables' structure. No row comes back.
-4. The agent files its doubts, each with a deterministic check that counts. Code decides which the
-   site run confirmed, the agent fixes those, and the loop repeats until a fix rule passes.
+1. A person starts the project: the task, the rules and the guards.
+2. The agent builds and refactors the analysis on open demo data in a common data model, and files
+   its doubts: what in the real data could break the code. Each doubt has a deterministic check
+   that counts the stays affected.
+3. A site analyst runs the same code on the real data, behind the firewall. No agent is present.
+4. Three things come back, and no row: diagnostics (a schema report, and an error report after a
+   crash), aggregate results with small groups hidden, and the analyst's response.
+5. Code decides which doubts the site run confirmed, and the agent fixes those. A check is sealed
+   once filed, so it cannot be rewritten to pass.
+6. The loop repeats until a fix rule in code passes. The analyst then decides whether the results
+   are released.
 
-![One round: the agent writes and refactors on demo data, the site analyst runs, code audits and decides, the agent fixes, and the analyst releases once the fix rule passes.](images/round.png)
+![The loop: the agent writes on demo data, the analyst runs at the site, code audits and decides, the agent fixes, the analyst releases.](images/round.png)
 
 Code crosses to the data. Rows never cross to the model.
 
@@ -24,11 +29,9 @@ ventilation duration, on the [CLIF](https://clif-icu.com) format with
 
 ## What you'll learn
 
-- Keep an Agent SDK agent away from data it must not read with deny rules, a hook and a sandbox,
-  and test each one.
+- Keep an Agent SDK agent away from data with deny rules, a hook and a sandbox, and test each one.
 - Return only checked aggregates and a schema report from a site run.
-- Have the agent list what it could not verify as checks that count, and let your own code decide
-  which are real and when a fix stands.
+- Have the agent file what it could not verify as checks, and let your code decide which are real.
 - See what a port to another data model needs: four config values and your own content.
 
 ## Prerequisites
@@ -46,7 +49,8 @@ uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analys
 ```
 
 Every cell runs without an API key: committed reference scripts, one per round, take the agent's
-place, and the run takes under a minute.
+place, and the run takes under a minute. In that run the first draft crashes at the site, so it
+also shows the error report, which the saved outputs do not.
 
 To have the agent write and fix the code itself, put your key in a `.env` file in this folder
 before the last command:
