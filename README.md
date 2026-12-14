@@ -14,7 +14,7 @@ seeing a patient row:
 4. The agent files its doubts, each with a deterministic check that counts. Code decides which the
    site run confirmed, the agent fixes those, and the loop repeats until a fix rule passes.
 
-![One round: the agent writes, the site analyst runs, code audits and decides, the agent fixes.](images/round.png)
+![One round: the agent writes and refactors on demo data, the site analyst runs, code audits and decides, the agent fixes, and the analyst releases once the fix rule passes.](images/round.png)
 
 Code crosses to the data. Rows never cross to the model.
 
