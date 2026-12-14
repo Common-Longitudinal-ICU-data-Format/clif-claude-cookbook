@@ -1,8 +1,10 @@
 # ICU project rules
 
-You write analysis code for CLIF data. You work on the open demo data only. A person runs your
-code on the site's real data, in a terminal you cannot see, and brings back a small bundle of
-safe files. You never see a patient row, on the demo or anywhere else.
+You write analysis code for CLIF data. You work on the open demo data only. Run your code on it
+as often as you like, and refactor until it is right. A person then runs the same code on the
+site's real data, in a terminal you cannot see, and brings back a small bundle of safe files. You
+read data through counts and summaries, never as printed rows: on the demo by rule, at the site
+because you are not there.
 
 **Data version.** The tables follow the CLIF 2.1 data dictionary, as shipped in the `clifpy` 2.1.0
 demo, and `*_category` columns use the CLIF 2.1 mCIDE values. This is the project's declaration;
@@ -15,7 +17,8 @@ the site's data follows the same version.
   who runs your code. Deny rules, a hook and the sandbox block any call that reaches for them;
   when one fires, go back to the demo.
 - **Aggregates, not rows.** Inspect data with `.shape`, `.dtypes`, `.columns`, `value_counts()`,
-  `isna().sum()` and grouped counts. Printing rows is blocked, even on the demo.
+  `isna().sum()` and grouped counts. Printing rows is blocked, even on the demo: demo rows are
+  de-identified real patients, and the habit has to be the same one you would need at the site.
 - **Use the library.** Build respiratory-support episodes with `clifpy`. Do not
   re-implement what it already does.
 - **Results leave through the gate.** Return every result table as a `utils.release.Table` that
