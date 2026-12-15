@@ -1,63 +1,77 @@
-# Task: write `code/imv_episodes.py`
+# Task: write `code/hypoxemia_cohort.py`
 
-Count invasive mechanical ventilation (IMV) episodes, how long they last, and in-hospital
-mortality by ventilation duration. Develop on the demo data. A person runs the same script at
-the site.
+Find the patients with severe hypoxemic respiratory failure on the ventilator: invasive mechanical
+ventilation (IMV) for more than 24 hours, and a worst P/F ratio under 100 in the first 24 hours of
+ventilation. Report how many stays pass each step, and a Table 1 of the cohort. Develop on the demo
+data. A person runs the same script at the site.
 
 ## Interface
 
 The script lives in `code/` and defines, with nothing running at import:
 
-- `TABLES`, a tuple of the CLIF tables it reads: `("hospitalization", "respiratory_support")`.
-  `run_at_site.py` describes these tables in the schema report.
+- `TABLES`, a tuple of the CLIF tables it reads: `("hospitalization", "respiratory_support",
+  "labs")`. `run_at_site.py` describes these tables in the schema report.
 - `run(config) -> dict[str, Table]`, keyed by output name. `config` is the parsed JSON config with
   `data_directory` already resolved to a folder of `clif_<table>.parquet` files, plus `timezone`.
-- Three functions that `run` calls, so a failure reports its stage: `load_tables`,
-  `build_episodes`, `summarize`.
+- Four functions that `run` calls, so a failure reports its stage: `load_tables`,
+  `build_episodes`, `build_cohort`, `summarize`.
 - `DOUBTS`, a dict literal at the top of the file, and a third output table, `checks`. See
   "Doubts and checks" below.
 
 `Table` is `utils.release.Table`; its docstring explains `counts` and `derived`.
 
-Run it with `uv run run_at_site.py --config config/demo.json --script code/imv_episodes.py`.
+Run it with `uv run run_at_site.py --config config/demo.json --script code/hypoxemia_cohort.py`.
 
 ## Definitions
 
-- Tables: `hospitalization`, `respiratory_support`.
+- Tables: `hospitalization`, `respiratory_support`, `labs`. Cast `hospitalization_id` to `str` in
+  each when you load it: the tables do not store it as the same type.
 - Fill device categories forward with `clifpy.process_resp_support_waterfall` (pass
   `verbose=False`). It expects UTC timestamps and returns lower-case categories.
 - **Episode**: a run of consecutive IMV rows inside one hospitalization (the waterfall carries
   IMV forward, hour by hour, until the next documented device), which is one
   `(hospitalization_id, device_cat_id)` group where `device_category` is `imv`. Its duration is
   the last `recorded_dttm` minus the first, in hours.
-- **IMV hours** of a hospitalization: the sum of its episode durations.
-- **Duration band**: `<24 h`, `24 to 96 h`, `>96 h` of IMV hours.
-- **Hours to IMV**: first episode start minus `admission_dttm`.
+- **IMV hours** of a hospitalization: the sum of its episode durations. **IMV start**: the start
+  of its first episode.
+- **P/F ratio**: take each `po2_arterial` result in `labs` with a `lab_value_numeric`, whose
+  `lab_result_dttm` is from IMV start to 24 hours after it, both ends included. Divide it by the
+  latest `fio2_set` in `respiratory_support`, as loaded and not as the waterfall fills it, for the
+  same hospitalization, recorded at or before the result and at most 4 hours before it. A result
+  with no such FiO2 has no P/F. `fio2_set` is a fraction, 0.21 to 1.0.
+- **Worst P/F**: the lowest P/F of the hospitalization in that window.
+- A site's tables are far larger than the demo's. Read only the columns you need, and from `labs`
+  only the rows you need (the `filters` argument of `pd.read_parquet`).
+- **Cohort**: IMV hours over 24, and worst P/F under 100.
+- **First mode**: `mode_category` of the earliest IMV row, as loaded, that has one.
 - **Died**: `discharge_category` is "Expired".
 
 ## Output: two result tables
 
-`imv_summary`, rows are independent metrics, count column `n`:
+`cohort_steps`, one row per step, count column `n`:
 
 | metric | n |
 |---|---|
 | hospitalizations | all hospitalizations |
-| hospitalizations_with_imv | those with at least one episode |
-| imv_episodes | episodes |
-| died_in_hospital | hospitalizations with IMV that died |
+| with_imv | those with at least one episode |
+| imv_over_24h | of those, IMV hours over 24 |
+| with_pf_ratio | of those, at least one P/F in the window |
+| severe_hypoxemia | of those, worst P/F under 100: the cohort |
 
-`imv_by_duration`, one row per band, count columns `n_hospitalizations`, `n_died` and
-`n_with_hours_to_imv`:
+`table_one`, one row per characteristic of the cohort, count column `n`:
 
-| duration_band | n_hospitalizations | n_died | pct_died | median_imv_hours | n_with_hours_to_imv | median_hours_to_imv |
-|---|---|---|---|---|---|---|
+| characteristic | n | value |
+|---|---|---|
+| median age, years | cohort stays with `age_at_admission` | the median |
+| median worst P/F | cohort stays | the median |
+| median IMV hours | cohort stays | the median |
+| % first mode: `<mode_category>`, one row per mode | cohort stays with that first mode | percent of the cohort |
+| % died in hospital | cohort stays that died | percent of the cohort |
 
-A statistic depends on the count of stays that actually went into it, which is not always the
-size of its group. `pct_died` depends on `n_hospitalizations` and `n_died`. `median_imv_hours`
-depends on `n_hospitalizations`. `median_hours_to_imv` depends on `n_with_hours_to_imv`, the
-number of stays in the band whose time to IMV is not missing: a median over one measured stay
-is that patient's value. Declare each in the `Table` so the gate blanks the right cells. Round
-derived values to one decimal.
+A statistic depends on the count of stays that actually went into it. `value` depends on `n` in
+every row: a median over one measured stay is that patient's value. Declare it in the `Table` so
+the gate blanks the right cells. Round `value` to one decimal. Output names hold letters and
+underscores only.
 
 ## Doubts and checks
 
@@ -68,6 +82,10 @@ out fine costs one line.
 - `DOUBTS = {"check_name": "one sentence saying what could be wrong and why the demo cannot
   show it"}`. Names are lower-case words joined by underscores. File two or three of your own.
   A doubt filed at the site is extra. Never remove a doubt or its check, even a cleared one.
+- One doubt is standing, and code requires it: `resp_rows_outside_stay`. Rows filed under the
+  wrong encounter are on the checklist in `CLAUDE.md`, and no schema report shows them. Its check
+  counts the hospitalizations with a `respiratory_support` row recorded more than 24 hours before
+  `admission_dttm` or more than 24 hours after `discharge_dttm`.
 - Each doubt has one check: a top-level function `check_<name>(...)` that returns the number of
   hospitalizations the doubt would affect, **counted on the tables as your script uses them**. So
   it reads 0 where nothing is wrong, and 0 again once your script handles the case.
@@ -85,6 +103,9 @@ out fine costs one line.
   comparison against the raw spelling matches nothing and the check reads 0 everywhere.
 - When you fix a confirmed doubt, change how the script handles the case, never the check
   function: a check rewritten to pass proves nothing.
+- A confirmed doubt gives you one count. If that does not tell you what is wrong, diagnose before
+  you fix: file follow-up doubts that narrow it, such as how many of those stays have the rows
+  before admission and how many after discharge, and fix it the round after.
 - After a site run you may file a new doubt for a number in the bundle that looks implausible.
   That is the only way your reading of the results counts: as a check, not as a verdict.
 
@@ -93,10 +114,12 @@ out fine costs one line.
 | metric | n |
 |---|---|
 | hospitalizations | 310 |
-| hospitalizations_with_imv | 59 |
-| imv_episodes | 65 |
-| died_in_hospital | 13 |
+| with_imv | 59 |
+| imv_over_24h | 35 |
+| with_pf_ratio | 34 |
+| severe_hypoxemia | 13 |
 
-Bands hold 24, 15 and 20 hospitalizations. The 13 deaths split so that every band's `n_died` is
-under 11, so the released file shows `<11` there and an empty `pct_died`. Every check reads 0. The run prints a status line and
-the outbound checks, and exits 0.
+In `table_one` the three medians are 63.0 years, a P/F of 74.0 and 107.9 hours, each over 13
+stays. Every first-mode row and the deaths are under 11, so the released file shows `<11` there
+and an empty `value`. Every check reads 0. The run prints a status line and the outbound checks,
+and exits 0.

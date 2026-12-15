@@ -59,5 +59,5 @@ with no sign in the bundle is a doubt: file it with a check.
 | Timestamps stored as local time with no zone | a `*_dttm` dtype with no `UTC` | Localize a zone-less `*_dttm` to `config["timezone"]`, then convert every `*_dttm` to UTC |
 | Exact duplicate rows | `duplicate_rows` is not `0` | `drop_duplicates()` before anything else |
 | An optional column that is entirely null | listed in `all_null_columns` | Do not depend on it |
-| Rows filed under the wrong encounter | nowhere: file a doubt | Once confirmed, keep rows within 24 hours of the admission window |
+| Rows filed under the wrong encounter | nowhere: the standing doubt in `TASK.md` | Once confirmed, keep rows within 24 hours of the admission window |
 | Far more rows than the demo's 100 patients | nowhere | Always: select columns at load; avoid row-wise Python |

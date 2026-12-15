@@ -1,6 +1,6 @@
 """The one command a person runs where the data lives. No agent is present.
 
-    uv run run_at_site.py --config config/site.json --script code/imv_episodes.py
+    uv run run_at_site.py --config config/site.json --script code/hypoxemia_cohort.py
 
 It runs the analysis script and writes a return bundle, whether the run succeeds or fails:
 
@@ -34,7 +34,10 @@ from importlib import resources
 from importlib.metadata import version
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from utils.release import DATE, IDENTIFYING, Rejected, release_table, suppress
 
 PROJECT = Path(__file__).resolve().parent
@@ -60,23 +63,39 @@ def schema_report(config, tables):
         if not path.exists():
             report[table] = {"missing": True}
             continue
-        df = pd.read_parquet(path)  # shortcut: reads the whole table; use DuckDB at site scale
+        # A site's table can be larger than memory, so it is read a column or a batch at a time.
+        dtypes = pq.read_schema(path).empty_table().to_pandas().dtypes
         # A value is named only when at least min_cell stays carry it. No counts are released:
         # they could be subtracted from the result tables.
         # Without the stay key, stays cannot be counted, so no category value is named at all.
-        keyed, categories = cdm["stay_key"] in df, {}
-        for col in df.columns[df.columns.str.endswith(cdm["category_suffix"])] if keyed else []:
-            n_stays = df[cdm["stay_key"]].groupby(df[col]).nunique()
+        keyed, categories = cdm["stay_key"] in dtypes.index, {}
+        for col in dtypes.index[dtypes.index.str.endswith(cdm["category_suffix"])] if keyed else []:
+            pairs = pq.read_table(path, columns=[cdm["stay_key"], col]).drop_null()
+            n_stays = pairs.group_by(col).aggregate([(cdm["stay_key"], "count_distinct")])
+            n_stays = n_stays.to_pandas().set_index(col).iloc[:, 0]
             named = n_stays[n_stays >= config["min_cell"]].index.astype(str)
             named = sorted(v for v in named if SAFE_VALUE.fullmatch(v))
             categories[col] = {"values": named, "other_values": len(named) < len(n_stays)}
         report[table] = {
-            "columns": {col: str(dtype) for col, dtype in df.dtypes.items()},
-            "all_null_columns": [col for col in df.columns if df[col].isna().all()],
-            "duplicate_rows": suppress(df.duplicated().sum(), config["min_cell"]),
+            "columns": {col: str(dtype) for col, dtype in dtypes.items()},
+            "all_null_columns": [col for col in dtypes.index if _all_null(path, col)],
+            "duplicate_rows": suppress(_duplicate_rows(path), config["min_cell"]),
             "categories": categories,
         }
     return report
+
+
+def _all_null(path, col):
+    values = pq.read_table(path, columns=[col]).column(col)
+    return pc.sum(pc.is_null(values, nan_is_null=True)).as_py() in (len(values), None)
+
+
+def _duplicate_rows(path):
+    """Rows that repeat an earlier row exactly, counted on a 64-bit hash of each row."""
+    batches = pq.ParquetFile(path).iter_batches(batch_size=500_000)
+    hashes = [pd.util.hash_pandas_object(b.to_pandas(), index=False).to_numpy() for b in batches]
+    hashes = np.concatenate(hashes) if hashes else np.array([], dtype="uint64")
+    return len(hashes) - len(np.unique(hashes))
 
 
 def error_report(exc, script):
@@ -116,9 +135,10 @@ def outbound_check(bundle, config, tables):
     ids = set()  # every identifier value in the tables the script read, 5 characters or longer
     for table in tables:
         path = Path(config["data_directory"]) / cdm["file"].format(table=table)
-        df = pd.read_parquet(path) if path.exists() else pd.DataFrame()
-        for col in df.columns[df.columns.str.endswith(cdm["id_suffix"])]:
-            ids.update(v for v in df[col].dropna().astype(str).unique() if len(v) >= 5)
+        names = pq.read_schema(path).names if path.exists() else []
+        for col in (name for name in names if name.endswith(cdm["id_suffix"])):
+            values = pc.unique(pq.read_table(path, columns=[col]).column(col).drop_null())
+            ids.update(v for v in map(str, values.to_pylist()) if len(v) >= 5)
     return {
         "only the files the manifest lists, CSV and JSON": present == {*listed, "manifest.json"}
         and all(name.endswith((".csv", ".json")) for name in present),

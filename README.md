@@ -23,8 +23,9 @@ seeing a patient row:
 
 Code crosses to the data. Rows never cross to the model.
 
-The worked example counts invasive mechanical ventilation episodes and in-hospital mortality by
-ventilation duration, on the [CLIF](https://clif-icu.com) format with
+The worked example finds patients with severe hypoxemic respiratory failure on the ventilator
+(ventilated for more than 24 hours, worst P/F under 100 in the first 24) and describes them in a
+Table 1, on the [CLIF](https://clif-icu.com) format with
 [clifpy](https://pypi.org/project/clifpy/). A short section shows what a port to OMOP needs.
 
 ## What you'll learn
@@ -75,7 +76,7 @@ Once `.env` holds a key, every run of the notebook uses it. For a run without th
 - With a key, the guards cell shows three `REFUSED` lines, one per guard. Without one, that
   cell is skipped.
 - The last verdict table shows `pass` on all five lines of the fix rule.
-- "The last site bundle equals the final script's demo results: True".
+- "The last site bundle's counts are three times the demo's: True".
 - In the table of planted faults, the "final script" column reads "same as on clean data" on
   every row.
 - "canary among them: False".
@@ -92,7 +93,7 @@ with the last verdict table and the table of planted faults. Neither holds any d
 | `icu_project/run_at_site.py` | The one command the site analyst runs on the site data. It writes the bundle and runs the outbound check. |
 | `icu_project/utils/release.py` | The release gate. Every result table passes through it. |
 | `icu_project/config/` | One config per side. Each holds `min_cell` and the `cdm` block of data-model names. |
-| `stand_in_site.py` | Builds the stand-in site: the demo data with six planted faults and a canary. |
+| `stand_in_site.py` | Builds the stand-in site: the demo's patients three times over, with seven planted faults and a canary. |
 | `prompts/` | The three prompts the notebook prints and sends. |
 | `images/` | The two figures, with their SVG sources. |
 | `icu_project/code/` | Empty on purpose. The agent writes the analysis script here during a run. |
@@ -104,8 +105,8 @@ with the last verdict table and the table of planted faults. Neither holds any d
 The only data used is the open-access MIMIC-IV Clinical Database Demo (100 patients) in CLIF
 format, as shipped inside the `clifpy` 2.1.0 wheel. It is published by PhysioNet under the
 [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). It is not
-the credentialed MIMIC-IV database. The "site" in the notebook is a copy of that demo with faults
-planted; no real site data was used to build or test anything here.
+the credentialed MIMIC-IV database. The "site" in the notebook is that demo copied three times under new
+identifiers, with faults planted; no real site data was used to build or test anything here.
 
 Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R. (2023). MIMIC-IV
 Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-ex47

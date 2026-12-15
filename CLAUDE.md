@@ -16,7 +16,7 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 ## Hard rules
 
 - **Demo data only.** No real patient data, PHI or site identifiers in code, outputs, logs, notebook outputs or commits. The "site" in the notebook is a fault-injected copy of the demo data.
-- **Open demo is not credentialed MIMIC.** The data here is the open-access MIMIC-IV demo in CLIF format (ODbL, 100 patients), as shipped in the clifpy wheel. Never send credentialed MIMIC or any real-derived data to the API.
+- **Open demo is not credentialed MIMIC.** The data here is the open-access MIMIC-IV demo in CLIF format (ODbL, 100 patients), as shipped in the clifpy wheel. Never send patient-level data from credentialed MIMIC or any real site to the API. Aggregates may go, as they may be published: a gated bundle, with counts under the threshold suppressed, once the person responsible for the data has read and released it.
 - **Aggregates only on the way back.** Every result table returned to the agent passes the release gate (`icu_project/utils/release.py`), and every bundle passes the outbound check in `run_at_site.py`. Counts under the threshold are suppressed. The threshold is one config value, `min_cell`, default 11 until Will confirms.
 - **Reruns from a clean machine.** Pinned versions, committed `uv.lock`, documented setup, no step that depends on a local path or a private repo.
 - **Short.** A cookbook, not a manual: about 40 cells and 2,600 words of prose, the size of Anthropic's "Unblocking Code Review" cookbook, which this one is modelled on.

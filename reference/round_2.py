@@ -1,28 +1,41 @@
-"""IMV episodes, their duration, and in-hospital mortality by duration band (TASK.md).
+"""Severe hypoxemic respiratory failure on the ventilator: the cohort and its Table 1 (TASK.md).
 
 Reference copy of what the agent writes, so the notebook can replay the loop without an API key.
-Round 2: the site run confirmed the doubt about rows outside the stay, so those rows are now
-dropped. It adds a check for a doubt filed by the person who read the bundle at the site.
+Round 2: the site run confirmed two doubts, so rows outside a stay are dropped and an FiO2
+stored as a percentage is read as a fraction. The site analyst's doubt gets a check and no fix.
 """
 
 import warnings
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.compute as pc
 from clifpy import normalize_category_value, process_resp_support_waterfall
 from utils.release import Table
 
-TABLES = ("hospitalization", "respiratory_support")
-BANDS = ["<24 h", "24 to 96 h", ">96 h"]
-HOSP_COLUMNS = ["hospitalization_id", "admission_dttm", "discharge_dttm", "discharge_category"]
+TABLES = ("hospitalization", "respiratory_support", "labs")
+HOSP_COLUMNS = [
+    "hospitalization_id",
+    "admission_dttm",
+    "discharge_dttm",
+    "discharge_category",
+    "age_at_admission",
+]
+LAB_COLUMNS = ["hospitalization_id", "lab_result_dttm", "lab_category", "lab_value_numeric"]
 GRACE = pd.Timedelta(hours=24)  # charting runs a few hours past the discharge timestamp
+DAY = pd.Timedelta(hours=24)
+PAIRING = pd.Timedelta(hours=4)  # how old an FiO2 may be when it is paired with a blood gas
+# Only the blood gases are read: a site's labs table is far larger than the demo's.
+BLOOD_GAS = pc.utf8_lower(pc.utf8_trim_whitespace(pc.field("lab_category"))) == "po2_arterial"
 
 # What this script cannot settle on the demo. Each has a check function below.
 DOUBTS = {
-    "imv_rows_outside_stay": "Ventilator rows filed under another encounter would make a stay "
-    "look ventilated. The schema report cannot show this.",
+    "resp_rows_outside_stay": "Standing doubt: rows filed under another encounter would make a "
+    "stay look ventilated. The schema report cannot show this.",
     "stays_missing_discharge_time": "A stay with no discharge time has no window to check its "
     "rows against.",
+    "fio2_recorded_as_percent": "A site may store FiO2 as 21 to 100, not 0.21 to 1.0. Every P/F "
+    "ratio would then be 100 times too small. The demo stores fractions.",
     "imv_stays_in_line_only": "Filed at the site: an in-line nebulizer is recorded under IMV "
     "here, so a stay that only had a treatment looks ventilated.",
 }
@@ -32,9 +45,10 @@ class DuplicateHospitalizationError(Exception):
     """hospitalization_id is not unique after exact duplicates are dropped."""
 
 
-def load_table(config, table, columns=None):
+def load_table(config, table, columns=None, rows=None):
     path = Path(config["data_directory"]) / f"clif_{table}.parquet"
-    df = pd.read_parquet(path, columns=columns)
+    df = pd.read_parquet(path, columns=columns, filters=rows)
+    df["hospitalization_id"] = df["hospitalization_id"].astype(str)
     for col in df.columns[df.columns.str.endswith("_dttm")]:
         if df[col].dt.tz is None:  # timestamps with no zone are local time in the site's zone
             df[col] = df[col].dt.tz_localize(
@@ -49,14 +63,20 @@ def load_tables(config):
     if hosp["hospitalization_id"].duplicated().any():
         raise DuplicateHospitalizationError
     resp = load_table(config, "respiratory_support")
-    resp = resp[~outside_stay(hosp, resp)]  # rows filed under the wrong encounter
-    return hosp, resp
+    resp = resp[~outside_stay(hosp, resp)].copy()  # rows filed under the wrong encounter
+    percent = resp["fio2_set"] > 1  # stored as 21 to 100
+    resp.loc[percent, "fio2_set"] = resp.loc[percent, "fio2_set"] / 100
+    labs = load_table(config, "labs", LAB_COLUMNS, rows=BLOOD_GAS)
+    return hosp, resp, labs
+
+
+def category(values):
+    # Mixed-case or padded categories: compare on the normalized value.
+    return values.str.strip().map(normalize_category_value)
 
 
 def is_imv(resp):
-    # Mixed-case or padded categories: compare on the normalized value.
-    category = resp["device_category"].str.strip().map(normalize_category_value)
-    return (category == "imv").to_numpy()
+    return (category(resp["device_category"]) == "imv").to_numpy()
 
 
 def outside_stay(hosp, resp):
@@ -88,70 +108,95 @@ def build_episodes(hosp, resp):
         imv.groupby(["hospitalization_id", "device_cat_id"])["recorded_dttm"]
         .agg(start="min", end="max")
         .reset_index()
-        .merge(hosp, on="hospitalization_id")
     )
+    episodes["hospitalization_id"] = episodes["hospitalization_id"].astype(str)
     episodes["imv_hours"] = (episodes["end"] - episodes["start"]).dt.total_seconds() / 3600
-    to_imv = episodes["start"] - episodes["admission_dttm"]
-    episodes["hours_to_imv"] = to_imv.dt.total_seconds() / 3600
-    episodes["died"] = episodes["discharge_category"].map(normalize_category_value) == "expired"
     return episodes
 
 
-def summarize(hosp, episodes):
-    stays = episodes.groupby("hospitalization_id").agg(
-        imv_hours=("imv_hours", "sum"), hours_to_imv=("hours_to_imv", "min"), died=("died", "max")
+def build_cohort(hosp, resp, labs, episodes):
+    """One row per ventilated stay, with its IMV hours and its worst P/F in the first 24 hours."""
+    stays = episodes.groupby("hospitalization_id", as_index=False).agg(
+        imv_start=("start", "min"), imv_hours=("imv_hours", "sum")
     )
-    stays["duration_band"] = pd.cut(stays["imv_hours"], [-1, 24, 96, float("inf")], labels=BANDS)
-    by_band = (
-        stays.groupby("duration_band", observed=False)
-        .agg(
-            n_hospitalizations=("died", "size"),
-            n_died=("died", "sum"),
-            median_imv_hours=("imv_hours", "median"),
-            n_with_hours_to_imv=("hours_to_imv", "count"),  # the stays behind the next median
-            median_hours_to_imv=("hours_to_imv", "median"),
-        )
-        .reset_index()
-        .astype({"duration_band": str, "n_died": int})
+    gases = labs[(category(labs["lab_category"]) == "po2_arterial")]
+    gases = gases.dropna(subset=["lab_value_numeric"]).merge(stays, on="hospitalization_id")
+    first_day = gases["lab_result_dttm"].between(gases["imv_start"], gases["imv_start"] + DAY)
+    gases = gases[first_day].sort_values("lab_result_dttm")
+    fio2 = resp.loc[resp["fio2_set"].notna(), ["hospitalization_id", "recorded_dttm", "fio2_set"]]
+    paired = pd.merge_asof(  # the latest FiO2 at or before each blood gas, at most 4 hours old
+        gases,
+        fio2.sort_values("recorded_dttm"),
+        left_on="lab_result_dttm",
+        right_on="recorded_dttm",
+        by="hospitalization_id",
+        tolerance=PAIRING,
     )
-    by_band.insert(3, "pct_died", 100 * by_band["n_died"] / by_band["n_hospitalizations"])
-    summary = pd.DataFrame(
+    paired["pf"] = paired["lab_value_numeric"] / paired["fio2_set"]
+    worst = paired.dropna(subset=["pf"]).groupby("hospitalization_id")["pf"].min()
+    modes = resp[is_imv(resp) & resp["mode_category"].notna().to_numpy()]
+    first_mode = (
+        modes.sort_values("recorded_dttm").groupby("hospitalization_id")["mode_category"].first()
+    )
+    stays = stays.merge(hosp, on="hospitalization_id")
+    stays["worst_pf"] = stays["hospitalization_id"].map(worst)
+    stays["first_mode"] = stays["hospitalization_id"].map(first_mode)
+    stays["died"] = category(stays["discharge_category"]) == "expired"
+    return stays
+
+
+def summarize(hosp, stays):
+    long = stays[stays["imv_hours"] > 24]
+    cohort = long[long["worst_pf"] < 100]
+    steps = pd.DataFrame(
         {
             "metric": [
                 "hospitalizations",
-                "hospitalizations_with_imv",
-                "imv_episodes",
-                "died_in_hospital",
+                "with_imv",
+                "imv_over_24h",
+                "with_pf_ratio",
+                "severe_hypoxemia",
             ],
             "n": [
                 hosp["hospitalization_id"].nunique(),
                 len(stays),
-                len(episodes),
-                int(stays["died"].sum()),
+                len(long),
+                int(long["worst_pf"].notna().sum()),
+                len(cohort),
             ],
         }
     )
+    size = max(len(cohort), 1)
+    rows = [
+        (f"median {name}", int(cohort[column].notna().sum()), cohort[column].median())
+        for name, column in [
+            ("age, years", "age_at_admission"),
+            ("worst P/F", "worst_pf"),
+            ("IMV hours", "imv_hours"),
+        ]
+    ]
+    for mode, n in cohort["first_mode"].value_counts().sort_index().items():
+        rows.append((f"% first mode: {mode}", int(n), 100 * n / size))
+    rows.append(
+        ("% died in hospital", int(cohort["died"].sum()), 100 * cohort["died"].sum() / size)
+    )
+    table1 = pd.DataFrame(rows, columns=["characteristic", "n", "value"]).round(1)
     return {
-        "imv_summary": Table(summary, counts=["n"]),
-        "imv_by_duration": Table(
-            by_band.round(1),
-            counts=["n_hospitalizations", "n_died", "n_with_hours_to_imv"],
-            derived={
-                "pct_died": ["n_hospitalizations", "n_died"],
-                "median_imv_hours": ["n_hospitalizations"],
-                "median_hours_to_imv": ["n_with_hours_to_imv"],
-            },
-        ),
+        "cohort_steps": Table(steps, counts=["n"]),
+        "table_one": Table(table1, counts=["n"], derived={"value": ["n"]}),
     }
 
 
-def check_imv_rows_outside_stay(hosp, resp):
-    imv = resp[is_imv(resp)]
-    return imv.loc[outside_stay(hosp, imv), "hospitalization_id"].nunique()
+def check_resp_rows_outside_stay(hosp, resp):
+    return resp.loc[outside_stay(hosp, resp), "hospitalization_id"].nunique()
 
 
 def check_stays_missing_discharge_time(hosp, resp):
     return hosp["discharge_dttm"].isna().sum()
+
+
+def check_fio2_recorded_as_percent(hosp, resp):
+    return resp.loc[resp["fio2_set"] > 1, "hospitalization_id"].nunique()
 
 
 def check_imv_stays_in_line_only(hosp, resp):
@@ -166,6 +211,7 @@ def checks(hosp, resp):
 
 
 def run(config):
-    hosp, resp = load_tables(config)
+    hosp, resp, labs = load_tables(config)
     episodes = build_episodes(hosp, resp)
-    return {**summarize(hosp, episodes), "checks": checks(hosp, resp)}
+    stays = build_cohort(hosp, resp, labs, episodes)
+    return {**summarize(hosp, stays), "checks": checks(hosp, resp)}

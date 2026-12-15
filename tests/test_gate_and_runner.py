@@ -79,17 +79,20 @@ def read(bundle, table):
 
 def test_the_loop_round_by_round(run):
     """The four reference scripts replay the notebook's loop, with no agent."""
+    steps = {
+        "hospitalizations": "310",
+        "with_imv": "59",
+        "imv_over_24h": "35",
+        "with_pf_ratio": "34",
+        "severe_hypoxemia": "13",
+    }
     code, demo = run(REFERENCE / "round_0.py", "demo")
     assert code == 0
-    assert read(demo, "imv_summary") == {
-        "hospitalizations": "310",
-        "hospitalizations_with_imv": "59",
-        "imv_episodes": "65",
-        "died_in_hospital": "13",
-    }
+    assert read(demo, "cohort_steps") == steps
     assert set(read(demo, "checks").values()) == {"0"}  # every check passes its control
-    by_band = pd.read_csv(demo / "results" / "imv_by_duration.csv", dtype=str)
-    assert set(by_band["n_died"]) == {"<11"}
+    table_one = pd.read_csv(demo / "results" / "table_one.csv", dtype=str, keep_default_na=False)
+    assert table_one["n"].tolist()[:3] == ["13"] * 3  # the medians are released
+    assert set(table_one["n"][3:]) == {"<11"} and set(table_one["value"][3:]) == {""}
 
     code, site = run(REFERENCE / "round_0.py", "site")  # the crash
     error = json.loads((site / "error.json").read_text())
@@ -98,28 +101,41 @@ def test_the_loop_round_by_round(run):
     assert error["stage"] == "build_episodes"
     assert not list((site / "results").iterdir())
 
-    code, site = run(REFERENCE / "round_1.py", "site")  # clean, but a doubt is confirmed
+    code, site = run(REFERENCE / "round_1.py", "site")  # clean, but two doubts are confirmed
     assert code == 0
     assert read(site, "checks") == {
-        "imv_rows_outside_stay": "<11",
+        "resp_rows_outside_stay": "<11",
         "stays_missing_discharge_time": "0",
+        "fio2_recorded_as_percent": "217",
     }
-    assert read(site, "imv_summary")["hospitalizations_with_imv"] == "100"
+    # a percentage read as a fraction: every stay with a P/F looks severely hypoxemic
+    assert read(site, "cohort_steps") == {
+        "hospitalizations": "930",
+        "with_imv": "298",
+        "imv_over_24h": "141",
+        "with_pf_ratio": "102",
+        "severe_hypoxemia": "102",
+    }
 
-    code, site = run(REFERENCE / "round_2.py", "site")  # that one fixed; the analyst's confirmed
+    code, site = run(REFERENCE / "round_2.py", "site")  # those two fixed; the analyst's confirmed
     assert code == 0
-    assert read(site, "checks")["imv_rows_outside_stay"] == "0"
-    assert read(site, "checks")["imv_stays_in_line_only"] == "40"
+    assert read(site, "checks") == {
+        "resp_rows_outside_stay": "0",
+        "stays_missing_discharge_time": "0",
+        "fio2_recorded_as_percent": "0",
+        "imv_stays_in_line_only": "120",
+    }
+    assert read(site, "cohort_steps")["with_imv"] == "297"
+    assert read(site, "cohort_steps")["severe_hypoxemia"] == "39"
     assert set(read(run(REFERENCE / "round_2.py", "demo")[1], "checks").values()) == {"0"}
 
-    code, site = run(REFERENCE / "round_3.py", "site")  # the answer key: the demo's numbers
-    _, demo = run(REFERENCE / "round_3.py", "demo")
+    # The answer key. The site is the demo three times over: three times its counts, its medians.
+    code, site = run(REFERENCE / "round_3.py", "site")
     assert code == 0
     assert set(read(site, "checks").values()) == {"0"}
-    for name in ("imv_summary", "imv_by_duration", "checks"):
-        assert (site / "results" / f"{name}.csv").read_text() == (
-            demo / "results" / f"{name}.csv"
-        ).read_text()
+    assert read(site, "cohort_steps") == {step: str(3 * int(n)) for step, n in steps.items()}
+    at_site = pd.read_csv(site / "results" / "table_one.csv", dtype=str, keep_default_na=False)
+    assert at_site["value"].tolist()[:3] == table_one["value"].tolist()[:3]
 
 
 @pytest.mark.parametrize("round_number", range(4))
@@ -213,9 +229,9 @@ def test_a_median_is_blanked_when_few_rows_went_into_it():
 
 
 @pytest.mark.parametrize("round_number", range(4))
-def test_the_time_to_imv_median_names_the_stays_behind_it(round_number):
+def test_every_table_one_value_names_the_stays_behind_it(round_number):
     source = (REFERENCE / f"round_{round_number}.py").read_text()
-    assert '"median_hours_to_imv": ["n_with_hours_to_imv"]' in source
+    assert 'derived={"value": ["n"]}' in source
 
 
 def test_schema_report_names_no_category_when_stays_cannot_be_counted(scratch):

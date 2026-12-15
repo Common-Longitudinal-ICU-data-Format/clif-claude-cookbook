@@ -1,9 +1,11 @@
-"""Build the stand-in "site": the clifpy demo data with six planted faults and one canary.
+"""Build the stand-in "site": the clifpy demo data, three times over, with seven planted faults
+and one canary.
 
 A reader has no real site data, so the notebook needs data that misbehaves the way a real site
-does. Every fault below is one a real site has produced. Because the stand-in is the demo
-underneath, a script that handles all six must give the demo's numbers again: that is the answer
-key a real site does not have.
+does, and is bigger than the demo. The demo's patients are copied three times under new
+identifiers. Every fault below is one a real site has produced. Because the stand-in is the demo
+underneath, a script that handles all seven must give the demo's medians and percentages again,
+and three times its counts: that is the answer key a real site does not have.
 
 The canary is a made-up value planted where a careless pipeline leaks from: an identifier, a
 free-text field and a category value. If it ever shows up in anything that crosses back to the
@@ -17,9 +19,22 @@ import numpy as np
 import pandas as pd
 
 SEED = 2110
-TABLES = ("hospitalization", "respiratory_support")
+TABLES = ("hospitalization", "respiratory_support", "labs")
+COPIES = 3  # a site is bigger than a demo
+ID_COLUMNS = ("patient_id", "hospitalization_id", "hospitalization_joined_id")
 CANARY = "CANARY-7731-DOE"
 NEBULIZER = "In-Line"  # an in-line nebulizer: a treatment given through a circuit, not a ventilator
+
+
+def copies(df):
+    """The same rows COPIES times; every copy after the first gets new identifiers."""
+    parts = [df]
+    for i in range(1, COPIES):
+        part = df.copy()
+        for col in set(ID_COLUMNS) & set(df.columns):
+            part[col] = (part[col].astype(str) + str(i)).astype(df[col].dtype)
+        parts.append(part)
+    return pd.concat(parts, ignore_index=True)
 
 
 def mixed_case(t, rng, tz):
@@ -47,14 +62,16 @@ def rows_outside_admission(t, rng, tz):
 
 
 def nebulizer_as_imv(t, rng, tz):
-    """A nebulizer treatment mapped to IMV: 40 stays that were never ventilated look ventilated.
+    """A nebulizer treatment mapped to IMV: 120 stays that were never ventilated look ventilated.
 
     No checklist covers this one. Only someone who knows the unit would doubt the numbers.
     """
     rs, hosp = t["respiratory_support"], t["hospitalization"]
     vented = rs.loc[rs["device_category"].str.lower() == "imv", "hospitalization_id"]
     on_oxygen = np.sort(np.setdiff1d(rs["hospitalization_id"], vented))
-    chosen = hosp[hosp["hospitalization_id"].isin(rng.choice(on_oxygen, size=40, replace=False))]
+    chosen = hosp[
+        hosp["hospitalization_id"].isin(rng.choice(on_oxygen, size=40 * COPIES, replace=False))
+    ]
     rows = []
     for minutes in (120, 150):  # one half-hour treatment, two hours after admission
         row = pd.DataFrame({"hospitalization_id": chosen["hospitalization_id"].to_numpy()})
@@ -90,6 +107,11 @@ def null_optional_column(t, rng, tz):
     t["respiratory_support"]["tracheostomy"] = None
 
 
+def fio2_as_percent(t, rng, tz):
+    """FiO2 stored as a percentage, 21 to 100, where the data dictionary says a fraction."""
+    t["respiratory_support"]["fio2_set"] *= 100
+
+
 def naive_local_time(t, rng, tz):
     """recorded_dttm stored as local wall-clock time with no zone, instead of UTC."""
     rs = t["respiratory_support"]
@@ -113,6 +135,7 @@ FAULTS = {
         nebulizer_as_imv,
         duplicate_rows,
         null_optional_column,
+        fio2_as_percent,
         naive_local_time,
     )
 }
@@ -121,7 +144,7 @@ FAULTS = {
 def build(out_dir, faults=tuple(FAULTS), seed=SEED, tz="America/Chicago"):
     """Write the faulted copy of the demo tables to out_dir. Same seed, same bytes."""
     demo = resources.files("clifpy") / "data" / "clif_demo"
-    t = {name: pd.read_parquet(demo / f"clif_{name}.parquet") for name in TABLES}
+    t = {name: copies(pd.read_parquet(demo / f"clif_{name}.parquet")) for name in TABLES}
     rng = np.random.default_rng(seed)
     plant_canary(t, rng, tz)
     for name, inject in FAULTS.items():

@@ -85,6 +85,13 @@ def test_the_fix_rule_needs_a_fresh_count_for_every_doubt():
         return ledger[doubt]["verdict"], done
 
     assert verdict("a") == ("cleared", True)
+    assert ledger["resp_rows_outside_stay"] == {
+        "filed by": "checklist",
+        "verdict": "cleared",
+        "check": "v1",
+    }
+    assert verdict("resp_rows_outside_stay", declared=False) == ("not tested", False)  # required
+    assert verdict("resp_rows_outside_stay") == ("cleared", True)
     assert verdict("a", site=None) == ("not tested", False)  # its check did not come back
     assert verdict("a") == ("cleared", True)
     ledger["b"] = {"filed by": "site analyst", "verdict": "not tested"}  # filed before the agent
