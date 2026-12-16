@@ -1,15 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse hook: keep site data out of the agent's session.
 
-Vendored from Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo,
-.claude/hooks/no-row-dumps.py at commit 9732ded43e80e3b1e442cebd2c024f48a648aafa.
-Changes from the source:
-  - protected paths are this project's: site_data, config/site.json, and the data_directory
-    named in config/site.json;
-  - the approved-script exemption is removed. In the source it let the agent's own shell run a
-    hash-pinned script on real data. Here the agent never runs on site data; a person does;
-  - block messages name this project's commands.
-
 Registered on Read, Grep, Glob, Edit, Write, NotebookEdit and Bash. Exit 2 blocks, and the reason on
 stderr is shown to the agent. Path arguments are resolved (symlinks, relative paths, ~, letter case)
 before comparison. Extra site folders are read from $CLIF_PHI_PATHS_FILE, ./.clif-phi-paths and

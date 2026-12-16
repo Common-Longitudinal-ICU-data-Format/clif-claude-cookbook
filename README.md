@@ -115,10 +115,6 @@ Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-e
 
 ## Credits
 
-- Guard hook: vendored from
-  [`clif-sensitive-data-demo`](https://github.com/Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo)
-  `.claude/hooks/no-row-dumps.py` at commit `9732ded43e80e3b1e442cebd2c024f48a648aafa`, as
-  `icu_project/.claude/hooks/no_row_dumps.py`, with the changes listed in the file header.
 - Release gate: adapted from the release check on the `clifkit` branch of
   [`clif-cloud-env`](https://github.com/AartikSarma/clif-cloud-env) (suppression with blanked
   derived values, identifier and date rejection).

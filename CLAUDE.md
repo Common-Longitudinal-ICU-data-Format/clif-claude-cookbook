@@ -31,7 +31,7 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 - `%%capture` on `%pip install`; `dotenv.load_dotenv()`; a `MODEL` constant holding a non-dated alias.
 - Explanatory text before every code cell. Notebook outputs are kept. It must run top to bottom with no error outputs.
 - Conclusion maps back to the objectives. Registry entry and `authors.yaml` entry go in the PR to Anthropic's repo.
-- ruff as upstream runs it: line length 100, rule set including `S` (bandit), every `.py` and `.ipynb` except the vendored hook. An intended subprocess call carries `# noqa: S603` and its reason.
+- ruff as upstream runs it: line length 100, rule set including `S` (bandit), every `.py` and `.ipynb` except the guard hook. An intended subprocess call carries `# noqa: S603` and its reason.
 - The agent runs in a copy of `icu_project/` outside the repo: with `setting_sources=["project"]` the SDK also loads every `CLAUDE.md` above `cwd`, including this one. The site is a second temporary folder that the agent is denied.
 - Each stage follows one rhythm: **Why.**, **Prompt.**, **Code.**, then "In our run…". Prompts live in `prompts/` and are printed.
 
@@ -41,6 +41,5 @@ CLIF and the clifpy demo data are the worked example. A short section carries th
 |---|---|---|
 | Demo data and analysis library | `clifpy` (PyPI 2.1.0, demo in the wheel) | exact version |
 | CLIF skill | `Common-Longitudinal-ICU-data-Format/skills` (`clif-icu@clif-skills`) | commit SHA |
-| Guard hooks | `Common-Longitudinal-ICU-data-Format/clif-sensitive-data-demo` `.claude/hooks/` | vendored copy, SHA noted |
 | Project layout | `Common-Longitudinal-ICU-data-Format/CLIF-Project-Template` | layout only |
 | Release check | `AartikSarma/clif-cloud-env`, `clifkit` branch | adapted, credited |
