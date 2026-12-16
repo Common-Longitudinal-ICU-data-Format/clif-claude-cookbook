@@ -24,7 +24,7 @@ constraint-dependencies = ["polars<2", "numpy<2.4"]
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["icu_project/.claude/hooks"]  # the guard hook is kept as written
+extend-exclude = ["icu_project/.claude/hooks"]  # the guard hook is a standalone script, left as written
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP", "S", "B", "SIM"]  # S: bandit, as anthropics/claude-cookbooks
