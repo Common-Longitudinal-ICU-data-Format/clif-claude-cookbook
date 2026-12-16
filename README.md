@@ -108,18 +108,23 @@ PhysioNet under the
 [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). The "site"
 in the notebook is that demo copied three times under new identifiers, with faults planted.
 
-Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R. (2023). MIMIC-IV
-Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-ex47
+One section of the notebook, "What happened on real data", reports aggregate counts from one supervised loop on the full, credentialed MIMIC-IV database in CLIF format. That data is not in this repository and no row of it was sent to a model. MIMIC-IV in CLIF format is published on PhysioNet as MIMIC-IV-Ext-CLIF, under credentialed
+access.
 
-One section of the notebook, "What happened on real data", reports aggregate counts from one
-supervised loop on the full, credentialed MIMIC-IV database in CLIF format. That data is not in
-this repository and no row of it was sent to a model. A person with access to it read each bundle
-of aggregates and released it to the agent, which ran on Claude Sonnet 5.5 through the Anthropic
-API.
+## References
 
-Johnson, A. E. W., Bulgarelli, L., Shen, L., et al. (2023). MIMIC-IV, a freely accessible
-electronic health record dataset. Scientific Data, 10, 1.
-https://doi.org/10.1038/s41597-022-01899-x
+- **CLIF.** Rojas, J. C., et al. (2025). A common longitudinal intensive care unit data format
+  (CLIF) for critical illness research. Intensive Care Medicine, 51(3), 556-569.
+  https://doi.org/10.1007/s00134-025-07848-7
+- **MIMIC-IV demo.** Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R.
+  (2023). MIMIC-IV Clinical Database Demo (version 2.2). PhysioNet.
+  https://doi.org/10.13026/dp1f-ex47
+- **MIMIC-IV in CLIF format.** Liao, Z., Guleria, S., Smith, K., et al. (2026). MIMIC-IV-Ext-CLIF:
+  MIMIC-IV in the Common Longitudinal ICU data Format (CLIF) (version 1.1.0). PhysioNet.
+  https://doi.org/10.13026/j481-g420
+- **MIMIC-IV.** Johnson, A. E. W., Bulgarelli, L., Shen, L., et al. (2023). MIMIC-IV, a freely
+  accessible electronic health record dataset. Scientific Data, 10, 1.
+  https://doi.org/10.1038/s41597-022-01899-x
 
 ## Credits
 
