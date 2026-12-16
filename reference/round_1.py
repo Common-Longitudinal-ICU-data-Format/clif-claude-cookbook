@@ -61,6 +61,8 @@ def load_tables(config):
     if hosp["hospitalization_id"].duplicated().any():
         raise DuplicateHospitalizationError
     resp = load_table(config, "respiratory_support")
+    for col in ("device_category", "mode_category"):  # mixed case or padded, at some sites
+        resp[col] = category(resp[col])
     labs = load_table(config, "labs", LAB_COLUMNS, rows=BLOOD_GAS)
     return hosp, resp, labs
 

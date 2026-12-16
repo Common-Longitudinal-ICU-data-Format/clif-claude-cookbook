@@ -57,7 +57,7 @@ def test_gate_refuses(df, kwargs, reason):
 def run(scratch, site_dir):
     """Run a script through run_at_site on the demo or the stand-in site; return (code, bundle)."""
 
-    def _run(source, label):
+    def _run(source, label, data=None):
         script = PROJECT / "code" / "under_test.py"
         if isinstance(source, Path):
             shutil.copy(source, script)
@@ -66,7 +66,7 @@ def run(scratch, site_dir):
         config = json.loads((PROJECT / "config" / f"{label}.json").read_text())
         config["bundle_directory"] = str((scratch / f"bundle_{label}").relative_to(PROJECT))
         if label == "site":
-            config["data_directory"] = str(site_dir.relative_to(PROJECT))
+            config["data_directory"] = str((data or site_dir).relative_to(PROJECT))
         path = scratch / f"{label}.json"
         path.write_text(json.dumps(config))
         code = run_at_site.main(
@@ -229,6 +229,55 @@ def test_outbound_check_names_the_column_and_a_site_can_exempt_a_shared_id(scrat
     cdm["shared_id_columns"] = ["hospital_id"]
     checks = run_at_site.outbound_check(bundle, config, ())
     assert checks["no identifier value from the site's tables anywhere in the bundle"]
+
+
+def test_a_script_cannot_change_the_rules_it_is_checked_by(run):
+    """The script gets a copy of the config. The gate and the outbound check read the original."""
+    source = (
+        "import pandas as pd\nfrom utils.release import Table\n"
+        "TABLES = ('hospitalization',)\n"
+        "def run(config):\n"
+        "    config['min_cell'] = 1\n"
+        "    config['cdm']['shared_id_columns'] = ['patient_id', 'hospitalization_id']\n"
+        "    return {'steps': Table(pd.DataFrame({'metric': ['few'], 'n': [3]}), ['n'])}\n"
+    )
+    code, bundle = run(source, "demo")
+    assert code == 0
+    assert pd.read_csv(bundle / "results" / "steps.csv", dtype=str)["n"].tolist() == ["<11"]
+
+
+def test_outbound_check_catches_a_numeric_identifier_written_with_separators(run, capsys):
+    source = (
+        "import pandas as pd\nfrom utils.release import Table\n"
+        "TABLES = ('hospitalization',)\n"
+        "def run(config):\n"
+        "    path = config['data_directory'] + '/clif_hospitalization.parquet'\n"
+        "    ids = pd.read_parquet(path, columns=['hospitalization_id'])['hospitalization_id']\n"
+        "    one = ids.astype(str)[ids.astype(str).str.fullmatch(r'[0-9]{8}')].iloc[0]\n"
+        "    label = 'unit ' + one[:4] + '-' + one[4:]\n"
+        "    return {'leak': Table(pd.DataFrame({'unit': [label], 'n': [20]}), ['n'])}\n"
+    )
+    code, bundle = run(source, "demo")
+    assert code == 3 and not bundle.exists()
+    assert "FAIL  no identifier value" in capsys.readouterr().out
+
+
+def test_the_final_script_leaves_clean_and_padded_data_alone(run, scratch):
+    """On data with no fault, and on padded categories, the final script counts as on the demo."""
+    from stand_in_site import build
+
+    clean = build(scratch / "clean_site", faults=())
+    padded = build(scratch / "padded_site", faults=())
+    path = padded / "clif_respiratory_support.parquet"
+    resp = pd.read_parquet(path)
+    resp["device_category"] = resp["device_category"] + " "
+    resp.to_parquet(path)
+    demo = read(run(REFERENCE / "round_3.py", "demo")[1], "cohort_steps")
+    for data in (clean, padded):
+        code, bundle = run(REFERENCE / "round_3.py", "site", data=data)
+        assert code == 0
+        assert read(bundle, "cohort_steps") == {k: str(3 * int(v)) for k, v in demo.items()}
+        assert set(read(bundle, "checks").values()) == {"0"}
 
 
 def test_outbound_check_reads_every_table_not_only_those_the_script_declares(run, capsys):

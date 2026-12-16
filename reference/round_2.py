@@ -63,6 +63,8 @@ def load_tables(config):
     if hosp["hospitalization_id"].duplicated().any():
         raise DuplicateHospitalizationError
     resp = load_table(config, "respiratory_support")
+    for col in ("device_category", "mode_category"):  # mixed case or padded, at some sites
+        resp[col] = category(resp[col])
     resp = resp[~outside_stay(hosp, resp)].copy()  # rows filed under the wrong encounter
     percent = resp["fio2_set"] > 1  # stored as 21 to 100
     resp.loc[percent, "fio2_set"] = resp.loc[percent, "fio2_set"] / 100

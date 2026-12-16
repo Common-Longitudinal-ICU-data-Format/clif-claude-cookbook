@@ -9,6 +9,7 @@
     "file": "clif_{table}.parquet",
     "stay_key": "hospitalization_id",
     "category_suffix": "_category",
-    "id_suffix": "_id"
+    "id_suffix": "_id",
+    "shared_id_columns": ["hospital_id"]
   }
 }

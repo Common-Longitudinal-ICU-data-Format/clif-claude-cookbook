@@ -22,6 +22,7 @@ Read the script before you run it, and read the bundle before you copy it back.
 
 import argparse
 import contextlib
+import copy
 import hashlib
 import importlib.util
 import io
@@ -167,8 +168,9 @@ def outbound_check(bundle, config, tables):
         for s in _strings(json.loads((bundle / n).read_text()))
     ]
     for df in csvs.values():
-        words += [*df.columns, *df.to_numpy().ravel()]
-    words = "\n".join(w for w in words if not _is_number(w))
+        # a number in a result table is a count or a statistic
+        words += [*df.columns, *(c for c in df.to_numpy().ravel() if not _is_number(c))]
+    words = "\n".join(words)
     # A column is left out if it is a category (as OMOP's concept ids are) or if the site's config
     # lists it in `shared_id_columns`: an id many patients share, such as the hospital's.
     shared = set(cdm.get("shared_id_columns", []))
@@ -187,6 +189,9 @@ def outbound_check(bundle, config, tables):
     hits = {source[v] for v in exact & source.keys()} | {
         lettered[v] for v in loose & lettered.keys()
     }
+    # A numeric identifier written with separators, such as 1234-5678 or 12,345,678.
+    split = {re.sub(r"\D", "", m) for m in re.findall(r"\d+(?:[,.-]\d+)+", words)}
+    hits |= {source[v] for v in split & source.keys()}
     no_ids = "no identifier value from the site's tables anywhere in the bundle"
     if hits:  # say where the value is from, never the value
         no_ids += f": found a value of {', '.join(sorted(hits)[:3])}"
@@ -214,7 +219,7 @@ def build_bundle(bundle, script, name, config):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             tables = tuple(module.TABLES)
-            results = dict(module.run(config))
+            results = dict(module.run(copy.deepcopy(config)))  # the script cannot change the rules
     except (Exception, SystemExit) as exc:  # a script must not exit past the bundle
         status, results = "failed", {}
         files.append(write_json(bundle, "error.json", error_report(exc, name)))

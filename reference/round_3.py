@@ -1,7 +1,7 @@
 """Severe hypoxemic respiratory failure on the ventilator: the cohort and its Table 1 (TASK.md).
 
 Reference copy of what the agent writes, so the notebook can replay the loop without an API key.
-Round 3: the site run confirmed the site analyst's doubt, so mask-ventilation rows are dropped
+Round 3: the site run confirmed the site analyst's doubt, so mask-ventilation rows are refiled
 before episodes are built.
 """
 
@@ -63,10 +63,13 @@ def load_tables(config):
     if hosp["hospitalization_id"].duplicated().any():
         raise DuplicateHospitalizationError
     resp = load_table(config, "respiratory_support")
+    for col in ("device_category", "mode_category"):  # mixed case or padded, at some sites
+        resp[col] = category(resp[col])
     resp = resp[~outside_stay(hosp, resp)].copy()  # rows filed under the wrong encounter
     percent = resp["fio2_set"] > 1  # stored as 21 to 100
     resp.loc[percent, "fio2_set"] = resp.loc[percent, "fio2_set"] / 100
-    resp = resp[~on_mask(resp)]  # ventilation by mask, not invasive
+    # ventilation by mask, charted as invasive: refile it, and leave other mask rows alone
+    resp.loc[on_mask(resp) & is_imv(resp), "device_category"] = "nippv"
     labs = load_table(config, "labs", LAB_COLUMNS, rows=BLOOD_GAS)
     return hosp, resp, labs
 

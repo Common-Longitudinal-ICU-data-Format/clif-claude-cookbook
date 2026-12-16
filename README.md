@@ -52,8 +52,7 @@ This writes your run to `my_run.ipynb` and leaves the committed notebook, with i
 as it is.
 
 Every cell runs without an API key: committed reference scripts, one per round, take the agent's
-place, and the run takes under a minute. In that run the first draft crashes at the site, so it
-also shows the error report, which the saved outputs do not.
+place, and the run takes under a minute.
 
 To have the agent write and fix the code itself, put your key in a `.env` file in this folder
 before the last command:
@@ -103,16 +102,24 @@ with the last verdict table and the table of planted faults. Neither holds any d
 
 ## Data
 
-The only data used is the open-access MIMIC-IV Clinical Database Demo (100 patients) in CLIF
-format, as shipped inside the `clifpy` 2.1.0 wheel. It is published by PhysioNet under the
-[Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). It is not
-the credentialed MIMIC-IV database. The "site" in the notebook is that demo copied three times under new
-identifiers, with faults planted. One section of the notebook reports aggregate counts from one
-supervised loop on the full, credentialed MIMIC-IV, which is not in this repository. A person
-released each bundle of aggregates to the agent.
+Everything you can run here uses one dataset: the open-access MIMIC-IV Clinical Database Demo
+(100 patients) in CLIF format, as shipped inside the `clifpy` 2.1.0 wheel. It is published by
+PhysioNet under the
+[Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). The "site"
+in the notebook is that demo copied three times under new identifiers, with faults planted.
 
 Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R. (2023). MIMIC-IV
 Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-ex47
+
+One section of the notebook, "What happened on real data", reports aggregate counts from one
+supervised loop on the full, credentialed MIMIC-IV database in CLIF format. That data is not in
+this repository and no row of it was sent to a model. A person with access to it read each bundle
+of aggregates and released it to the agent, which ran on Claude Sonnet 5.5 through the Anthropic
+API.
+
+Johnson, A. E. W., Bulgarelli, L., Shen, L., et al. (2023). MIMIC-IV, a freely accessible
+electronic health record dataset. Scientific Data, 10, 1.
+https://doi.org/10.1038/s41597-022-01899-x
 
 ## Credits
 
