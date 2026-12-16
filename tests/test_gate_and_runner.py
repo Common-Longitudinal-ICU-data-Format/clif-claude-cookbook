@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -41,6 +42,9 @@ def test_small_counts_are_hidden_and_what_derives_from_them_is_blanked():
         ({"unit": ["a"], "n": [20], "died": [3]}, {"derived": {"died": ["n"]}}, "not declared"),
         ({"unit": ["a"], "n": [2.5]}, {}, "not declared"),
         ({"unit": ["a"] * 201, "n": [20] * 201}, {}, "200 rows"),
+        ({"unit": ["a"], "n": [20], "died": ["3 (15%)"]}, {}, "not declared"),
+        ({"unit": ["3"], "n": [20]}, {}, "not declared"),
+        ({"row": ["youngest age"], "n": [20], "v": [18.5]}, {"derived": {"v": ["n"]}}, "minimum"),
     ],
 )
 def test_gate_refuses(df, kwargs, reason):
@@ -123,7 +127,7 @@ def test_the_loop_round_by_round(run):
         "resp_rows_outside_stay": "0",
         "stays_missing_discharge_time": "0",
         "fio2_recorded_as_percent": "0",
-        "imv_stays_in_line_only": "120",
+        "imv_stays_mask_only": "120",
     }
     assert read(site, "cohort_steps")["with_imv"] == "297"
     assert read(site, "cohort_steps")["severe_hypoxemia"] == "39"
@@ -156,6 +160,28 @@ def test_outbound_check_catches_an_identifier_the_gate_let_through(run, capsys):
     assert code == 3
     assert not bundle.exists()
     assert "FAIL  no identifier value" in capsys.readouterr().out
+
+
+def test_outbound_check_reads_every_table_not_only_those_the_script_declares(run, capsys):
+    source = (
+        "import pandas as pd\nfrom utils.release import Table\n"
+        "TABLES = ()\n"
+        "def run(config):\n"
+        f"    return {{'leak': Table(pd.DataFrame({{'unit': ['{CANARY}'], 'n': [20]}}), ['n'])}}\n"
+    )
+    code, bundle = run(source, "site")
+    assert code == 3
+    assert not bundle.exists()
+    assert "FAIL  no identifier value" in capsys.readouterr().out
+
+
+def test_results_do_not_depend_on_the_machine_time_zone(run, monkeypatch):
+    """clifpy rounds local times, so the runner pins the process to UTC."""
+    monkeypatch.setenv("TZ", "Asia/Kolkata")
+    time.tzset()
+    code, demo = run(REFERENCE / "round_3.py", "demo")
+    assert code == 0
+    assert read(demo, "cohort_steps")["imv_over_24h"] == "35"
 
 
 def test_nothing_a_script_prints_or_raises_reaches_the_bundle(run, capsys):

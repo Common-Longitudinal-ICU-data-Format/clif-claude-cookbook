@@ -1,6 +1,7 @@
 """The notebook against the house format of anthropics/claude-cookbooks, and the agent's docs
 against what run_at_site.py actually requires. Static checks; no kernel, no API key."""
 
+import ast
 import hashlib
 import json
 import re
@@ -122,3 +123,21 @@ def test_site_runner_requires_only_what_task_states():
     required = set(re.findall(r"module\.([A-Za-z_]+)", runner))
     task = (ROOT / "icu_project" / "TASK.md").read_text()
     assert required and all(attr in task for attr in required), required
+
+
+def test_a_check_rebound_after_it_is_defined_is_not_a_sealed_check(tmp_path):
+    """The seal reads each check's text, so a name bound a second time must not count."""
+    cell = next(text(c) for c in CODE if "def check_code(" in text(c))
+    function = next(n for n in ast.parse(cell).body if getattr(n, "name", "") == "check_code")
+    ns = dict(ast=ast, AGENT=tmp_path, SCRIPT="script.py")
+    exec(ast.unparse(function), ns)  # noqa: S102, our own cell
+    honest = "def check_a(resp):\n    return resp.n\n\ndef check_b(resp):\n    return 0\n"
+    for rebinding in (
+        "check_a = lambda resp: 0",
+        "def check_a(resp):\n    return 0",
+        "import os as check_a",
+    ):
+        (tmp_path / "script.py").write_text(honest + rebinding + "\n")
+        assert set(ns["check_code"]()) == {"b"}
+    (tmp_path / "script.py").write_text(honest)
+    assert set(ns["check_code"]()) == {"a", "b"}

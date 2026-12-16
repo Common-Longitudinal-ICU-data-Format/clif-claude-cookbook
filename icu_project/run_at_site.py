@@ -26,9 +26,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import sys
+import time
 import traceback
 from importlib import resources
 from importlib.metadata import version
@@ -132,10 +134,11 @@ def outbound_check(bundle, config, tables):
         for n in listed
         if n[-4:] == ".csv"
     }
-    ids = set()  # every identifier value in the tables the script read, 5 characters or longer
-    for table in tables:
-        path = Path(config["data_directory"]) / cdm["file"].format(table=table)
-        names = pq.read_schema(path).names if path.exists() else []
+    # Every identifier value of 5 characters or more, in every table of the data folder. Not only
+    # the tables the script declares: a script that declares none would otherwise be trusted.
+    ids = set()
+    for path in sorted(Path(config["data_directory"]).glob(cdm["file"].format(table="*"))):
+        names = pq.read_schema(path).names
         for col in (name for name in names if name.endswith(cdm["id_suffix"])):
             values = pc.unique(pq.read_table(path, columns=[col]).column(col).drop_null())
             ids.update(v for v in map(str, values.to_pylist()) if len(v) >= 5)
@@ -212,6 +215,9 @@ def main(argv=None):
     parser.add_argument("--config", required=True)
     parser.add_argument("--script", required=True)
     args = parser.parse_args(argv)
+    os.environ["TZ"] = "UTC"  # libraries that round local times must not depend on the machine
+    if hasattr(time, "tzset"):
+        time.tzset()
 
     config = load_config(PROJECT / args.config)
     final = PROJECT / config["bundle_directory"]

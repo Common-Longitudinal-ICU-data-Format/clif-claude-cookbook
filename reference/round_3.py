@@ -1,7 +1,7 @@
 """Severe hypoxemic respiratory failure on the ventilator: the cohort and its Table 1 (TASK.md).
 
 Reference copy of what the agent writes, so the notebook can replay the loop without an API key.
-Round 3: the site run confirmed the site analyst's doubt, so in-line nebulizer rows are dropped
+Round 3: the site run confirmed the site analyst's doubt, so mask-ventilation rows are dropped
 before episodes are built.
 """
 
@@ -36,8 +36,8 @@ DOUBTS = {
     "rows against.",
     "fio2_recorded_as_percent": "A site may store FiO2 as 21 to 100, not 0.21 to 1.0. Every P/F "
     "ratio would then be 100 times too small. The demo stores fractions.",
-    "imv_stays_in_line_only": "Filed at the site: an in-line nebulizer is recorded under IMV "
-    "here, so a stay that only had a treatment looks ventilated.",
+    "imv_stays_mask_only": "Filed at the site: mask ventilation (BiPAP) is recorded under IMV "
+    "here, so a stay that was never intubated looks invasively ventilated.",
 }
 
 
@@ -66,7 +66,7 @@ def load_tables(config):
     resp = resp[~outside_stay(hosp, resp)].copy()  # rows filed under the wrong encounter
     percent = resp["fio2_set"] > 1  # stored as 21 to 100
     resp.loc[percent, "fio2_set"] = resp.loc[percent, "fio2_set"] / 100
-    resp = resp[~in_line(resp)]  # a nebulizer treatment, not ventilation
+    resp = resp[~on_mask(resp)]  # ventilation by mask, not invasive
     labs = load_table(config, "labs", LAB_COLUMNS, rows=BLOOD_GAS)
     return hosp, resp, labs
 
@@ -91,9 +91,9 @@ def outside_stay(hosp, resp):
     return (early | late).to_numpy()
 
 
-def in_line(resp):
-    """True for a row whose device is an in-line nebulizer, which this site files under IMV."""
-    return (resp["device_name"].str.strip().str.lower() == "in-line").fillna(False).to_numpy()
+def on_mask(resp):
+    """True for a row whose device is a BiPAP mask, which this site files under IMV."""
+    return (resp["device_name"].str.strip().str.lower() == "bipap").fillna(False).to_numpy()
 
 
 def build_episodes(hosp, resp):
@@ -200,9 +200,9 @@ def check_fio2_recorded_as_percent(hosp, resp):
     return resp.loc[resp["fio2_set"] > 1, "hospitalization_id"].nunique()
 
 
-def check_imv_stays_in_line_only(hosp, resp):
+def check_imv_stays_mask_only(hosp, resp):
     imv = resp[is_imv(resp)]
-    return imv.assign(in_line=in_line(imv)).groupby("hospitalization_id")["in_line"].all().sum()
+    return imv.assign(mask=on_mask(imv)).groupby("hospitalization_id")["mask"].all().sum()
 
 
 def checks(hosp, resp):

@@ -45,9 +45,11 @@ Table 1, on the [CLIF](https://clif-icu.com) format with
 ```bash
 uv sync
 uv run pytest
-uv run jupyter nbconvert --to notebook --execute --inplace sensitive_data_analysis.ipynb \
-  --ClearMetadataPreprocessor.enabled=True --ClearMetadataPreprocessor.clear_notebook_metadata=False
+uv run jupyter nbconvert --to notebook --execute sensitive_data_analysis.ipynb --output my_run.ipynb
 ```
+
+This writes your run to `my_run.ipynb` and leaves the committed notebook, with its saved outputs,
+as it is.
 
 Every cell runs without an API key: committed reference scripts, one per round, take the agent's
 place, and the run takes under a minute. In that run the first draft crashes at the site, so it
@@ -65,8 +67,7 @@ works in a temporary copy of `icu_project/`, with its shell in an OS sandbox (on
 `bubblewrap` and `socat`; the run stops if the sandbox cannot start). The site is a second
 temporary folder that the agent is denied. The agent's choices vary between runs, so the rounds
 may not match the committed outputs line for line; the last round repeats until the fix rule
-passes, for at most three more rounds. The two
-flags keep run timings out of the committed notebook.
+passes, for at most three more rounds.
 
 Once `.env` holds a key, every run of the notebook uses it. For a run without the agent, put
 `ANTHROPIC_API_KEY=` (empty) in front of the command.
@@ -106,7 +107,8 @@ The only data used is the open-access MIMIC-IV Clinical Database Demo (100 patie
 format, as shipped inside the `clifpy` 2.1.0 wheel. It is published by PhysioNet under the
 [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). It is not
 the credentialed MIMIC-IV database. The "site" in the notebook is that demo copied three times under new
-identifiers, with faults planted; no real site data was used to build or test anything here.
+identifiers, with faults planted. One section of the notebook reports aggregate counts from a
+single run on the full, credentialed MIMIC-IV, which is not in this repository.
 
 Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R. (2023). MIMIC-IV
 Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-ex47

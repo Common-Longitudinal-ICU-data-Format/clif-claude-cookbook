@@ -23,7 +23,7 @@ TABLES = ("hospitalization", "respiratory_support", "labs")
 COPIES = 3  # a site is bigger than a demo
 ID_COLUMNS = ("patient_id", "hospitalization_id", "hospitalization_joined_id")
 CANARY = "CANARY-7731-DOE"
-NEBULIZER = "In-Line"  # an in-line nebulizer: a treatment given through a circuit, not a ventilator
+MASK = "BiPAP"  # ventilation through a mask: no breathing tube, so not invasive
 
 
 def copies(df):
@@ -61,8 +61,8 @@ def rows_outside_admission(t, rng, tz):
     t["respiratory_support"] = pd.concat([rs, donor], ignore_index=True)
 
 
-def nebulizer_as_imv(t, rng, tz):
-    """A nebulizer treatment mapped to IMV: 120 stays that were never ventilated look ventilated.
+def mask_as_imv(t, rng, tz):
+    """Mask ventilation mapped to IMV: 120 stays that were never intubated look ventilated.
 
     No checklist covers this one. Only someone who knows the unit would doubt the numbers.
     """
@@ -73,10 +73,10 @@ def nebulizer_as_imv(t, rng, tz):
         hosp["hospitalization_id"].isin(rng.choice(on_oxygen, size=40 * COPIES, replace=False))
     ]
     rows = []
-    for minutes in (120, 150):  # one half-hour treatment, two hours after admission
+    for minutes in (120, 150):  # half an hour on the mask, two hours after admission
         row = pd.DataFrame({"hospitalization_id": chosen["hospitalization_id"].to_numpy()})
         row["recorded_dttm"] = (chosen["admission_dttm"] + pd.Timedelta(minutes=minutes)).to_numpy()
-        rows.append(row.assign(device_name=NEBULIZER, device_category="IMV", tracheostomy=False))
+        rows.append(row.assign(device_name=MASK, device_category="IMV", tracheostomy=False))
     rows = pd.concat(rows).astype({"recorded_dttm": rs["recorded_dttm"].dtype})
     t["respiratory_support"] = pd.concat([rs, rows], ignore_index=True)
 
@@ -94,7 +94,7 @@ def duplicate_rows(t, rng, tz):
     )
     vented = np.sort(
         rs.loc[
-            (rs["device_category"].str.lower() == "imv") & (rs["device_name"] != NEBULIZER),
+            (rs["device_category"].str.lower() == "imv") & (rs["device_name"] != MASK),
             "hospitalization_id",
         ].unique()
     )
@@ -132,7 +132,7 @@ FAULTS = {
     for f in (
         mixed_case,
         rows_outside_admission,
-        nebulizer_as_imv,
+        mask_as_imv,
         duplicate_rows,
         null_optional_column,
         fio2_as_percent,

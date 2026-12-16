@@ -7,10 +7,12 @@ manifest names the rule, never the contents.
                       datetime column, and no label that looks like a date, a time or a long
                       number.
   2. Counts declared  Every table names its count columns, and every other number as derived from
-                      named counts. A whole-number column that is not a count is refused.
+                      named counts. A whole-number column that is not a count is refused, and so
+                      is a label that holds a number, such as "3 (15%)".
   3. Small counts     A count from 1 to min_cell - 1 becomes `<min_cell`, and every value derived
                       from it in that row is blanked.
-  4. No extremes      Minimum, maximum and range columns are refused: each is one person's value.
+  4. No extremes      Minimum, maximum and range are refused, as a column or as a row's label:
+                      each is one person's value.
   5. Size cap         Over 200 rows is refused: a table that long is usually row-level data.
 
 This is a teaching gate. It checks one table at a time, so it does not stop a hidden cell being
@@ -35,6 +37,10 @@ DATE = re.compile(
     r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? \d{2,4}"
 )
 _DATE_OR_ID = re.compile(DATE.pattern + r"|\d{5,}")
+_EXTREME_LABEL = re.compile(
+    r"(?i)\b(?:min|max|minimum|maximum|range|youngest|oldest|lowest|highest|smallest|largest)\b"
+)
+_NUMBER_AS_LABEL = re.compile(r"^\s*\d+(?:\.\d+)?\s*$|\d\s*\(|\d\s*%")  # "3", "3 (15%)", "15%"
 
 
 class Rejected(Exception):
@@ -82,8 +88,13 @@ def release_table(table, min_cell):
             raise Rejected("identifier or timestamp")
         if types.is_datetime64_any_dtype(values) or types.is_timedelta64_dtype(values):
             raise Rejected("identifier or timestamp")
-        if not numeric and values.dropna().astype(str).str.contains(_DATE_OR_ID).any():
+        labels = values.dropna().astype(str) if not numeric else pd.Series([], dtype=str)
+        if labels.str.contains(_DATE_OR_ID).any():
             raise Rejected("identifier or timestamp")
+        if labels.str.contains(_EXTREME_LABEL).any():
+            raise Rejected("minimum or maximum")
+        if labels.str.contains(_NUMBER_AS_LABEL).any():
+            raise Rejected("count or derived column not declared")
         if _EXTREME.search(str(col)):
             raise Rejected("minimum or maximum")
         if col in counts:
