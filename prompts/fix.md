@@ -13,7 +13,9 @@ Change the script for what this evidence proves, and for nothing else:
 - a doubt filed at the site, or one listed above that your script lacks: add it to `DOUBTS` with a
   check, and do not fix it yet;
 - a bad check: correct what the check counts so that it finds the case, and fix nothing else;
-- a changed check: put its function back exactly as given.
+- a changed check: put its function back exactly as given;
+- a row that is not the result of its check: build `checks` by calling each doubt's function by
+  its name, and change nothing else.
 
 Read the result tables too. If a number looks implausible for an ICU, file a new doubt for it with
 a check, and do not fix it.

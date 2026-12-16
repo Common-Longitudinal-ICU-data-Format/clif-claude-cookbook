@@ -76,7 +76,7 @@ Once `.env` holds a key, every run of the notebook uses it. For a run without th
 
 - With a key, the guards cell shows three `REFUSED` lines, one per guard. Without one, that
   cell is skipped.
-- The last verdict table shows `pass` on all five lines of the fix rule.
+- The last verdict table shows `pass` on all six lines of the fix rule.
 - "The last site bundle's counts are three times the demo's: True".
 - In the table of planted faults, the "final script" column reads "same as on clean data" on
   every row.

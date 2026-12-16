@@ -90,7 +90,9 @@ out fine costs one line.
   hospitalizations the doubt would affect, **counted on the tables as your script uses them**. So
   it reads 0 where nothing is wrong, and 0 again once your script handles the case.
 - `checks` is a table with one row per doubt: columns `check` and `n`, count column `n`, each `n`
-  the result of that doubt's function.
+  the result of that doubt's function. Inside `run`, look each function up by its doubt's name.
+  Code outside your reach swaps every check for a marker value on the demo and looks for the
+  marker in that doubt's row.
 - A check is sealed when you file it. Code outside your reach compares every check function with
   its first version after every round, and a changed one fails the round. The one exception is a
   check that code has called a bad check: correct that one.

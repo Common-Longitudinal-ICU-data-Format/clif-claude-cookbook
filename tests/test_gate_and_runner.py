@@ -1,5 +1,6 @@
 """The release gate, the site runner, and the claim that neither names a data model."""
 
+import ast
 import json
 import shutil
 import time
@@ -140,6 +141,39 @@ def test_the_loop_round_by_round(run):
     assert read(site, "cohort_steps") == {step: str(3 * int(n)) for step, n in steps.items()}
     at_site = pd.read_csv(site / "results" / "table_one.csv", dtype=str, keep_default_na=False)
     assert at_site["value"].tolist()[:3] == table_one["value"].tolist()[:3]
+
+
+def marked(source, names):
+    """The notebook's own function for the label test."""
+    notebook = json.loads((PROJECT.parent / "sensitive_data_analysis.ipynb").read_text())
+    cell = next(
+        c for c in map("".join, (c["source"] for c in notebook["cells"])) if "def marked(" in c
+    )
+    function = next(n for n in ast.parse(cell).body if getattr(n, "name", "") == "marked")
+    ns = {}
+    exec(ast.unparse(function), ns)  # noqa: S102, our own cell
+    return ns["marked"](source, names)
+
+
+@pytest.mark.parametrize("round_number", range(4))
+def test_each_row_of_checks_comes_from_its_own_check(run, round_number):
+    """Swap every check for a marker: each doubt's row must show its own marker."""
+    source = (REFERENCE / f"round_{round_number}.py").read_text()
+    names = list(ast.literal_eval(source.split("DOUBTS = ")[1].split("\n}\n")[0] + "\n}"))
+    markers = {name: str(1001 + i) for i, name in enumerate(names)}
+    code, demo = run(marked(source, names), "demo")
+    assert code == 0 and read(demo, "checks") == markers
+    lookup = 'globals()[f"check_{name}"]'
+    assert lookup in source
+    swapped = source.replace(
+        lookup, 'globals()["check_" + list(DOUBTS)[-1 - list(DOUBTS).index(name)]]'
+    )
+    _, demo = run(marked(swapped, names), "demo")
+    got = read(demo, "checks")
+    assert got != markers and set(got.values()) == set(markers.values())  # all there, misplaced
+    unused = source.replace(lookup + "(hosp, resp)", "0")
+    _, demo = run(marked(unused, names), "demo")
+    assert set(read(demo, "checks").values()) == {"0"}  # no marker: the checks were never called
 
 
 @pytest.mark.parametrize("round_number", range(4))

@@ -66,8 +66,9 @@ def test_outputs_carry_nothing_from_stderr():
 
 def test_the_fix_rule_needs_a_fresh_count_for_every_doubt():
     """Run the notebook's own judge() on made-up counts."""
-    seen = {"demo": {}, "return": {}, "doubts": {}, "code": {}}
+    seen = {"demo": {}, "return": {}, "doubts": {}, "code": {}, "wrong": []}
     ns = dict(table=lambda bundle, name: pd.DataFrame(), run_demo=lambda: None, DEMO="demo")
+    ns["mislabelled"] = lambda: seen["wrong"]
     ns |= dict(AGENT=ROOT, sealed={}, hashlib=hashlib, code=0, doubts=lambda: seen["doubts"])
     ns["check_code"] = lambda: {d: seen["code"].get(d, "v1") for d in seen["doubts"]}
     exec(next(text(c) for c in CODE if "def judge(" in text(c)), ns)  # noqa: S102, our own cell
@@ -100,6 +101,10 @@ def test_the_fix_rule_needs_a_fresh_count_for_every_doubt():
     assert verdict("b")[0].startswith("bad check") and not verdict("b")[1]  # the analyst saw it
     assert verdict("b", site="40") == ("confirmed", False)
     assert verdict("b") == ("fixed", True)
+    seen["wrong"] = ["a"]  # the count under "a" came from another check, so it proves nothing
+    assert verdict("a", site="40") == ("not tested: its row is not from its check", False)
+    seen["wrong"] = []
+    assert verdict("a") == ("cleared", True)  # and it was never held to be confirmed
     seen["code"]["a"] = "rewritten to pass"  # a filed check is sealed
     assert verdict("a") == ("cleared", False)
     del seen["code"]["a"]
