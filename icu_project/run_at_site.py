@@ -122,6 +122,28 @@ def write_json(bundle, name, content):
     return {"file": name, "status": "released"}
 
 
+def _plain(value):
+    """Letters and digits only, lower case."""
+    return re.sub(r"[\W_]", "", value).casefold()
+
+
+def _is_number(cell):
+    try:
+        float(cell)
+    except ValueError:
+        return False
+    return True
+
+
+def _strings(node):
+    """The keys and the string values of parsed JSON, not its numbers."""
+    if isinstance(node, dict):
+        return [s for key, value in node.items() for s in (key, *_strings(value))]
+    if isinstance(node, list):
+        return [s for value in node for s in _strings(value)]
+    return [node] if isinstance(node, str) else []
+
+
 def outbound_check(bundle, config, tables):
     """A second look at the bundle as written. Return {check: passed}; every check must pass."""
     cdm, small = config["cdm"], {str(n) for n in range(1, config["min_cell"])}
@@ -136,12 +158,38 @@ def outbound_check(bundle, config, tables):
     }
     # Every identifier value of 5 characters or more, in every table of the data folder. Not only
     # the tables the script declares: a script that declares none would otherwise be trusted.
-    ids = set()
+    # They are looked for in the bundle's words, not its numbers: at a large site a count is
+    # bound to equal some numeric identifier, and the gate lets no bare number into a label.
+    words = [
+        s
+        for n in present
+        if n[-5:] == ".json"
+        for s in _strings(json.loads((bundle / n).read_text()))
+    ]
+    for df in csvs.values():
+        words += [*df.columns, *df.to_numpy().ravel()]
+    words = "\n".join(w for w in words if not _is_number(w))
+    # A column is left out if it is a category (as OMOP's concept ids are) or if the site's config
+    # lists it in `shared_id_columns`: an id many patients share, such as the hospital's.
+    shared = set(cdm.get("shared_id_columns", []))
+    source = {}  # identifier value, lower case -> the table and column it is from
     for path in sorted(Path(config["data_directory"]).glob(cdm["file"].format(table="*"))):
-        names = pq.read_schema(path).names
-        for col in (name for name in names if name.endswith(cdm["id_suffix"])):
-            values = pc.unique(pq.read_table(path, columns=[col]).column(col).drop_null())
-            ids.update(v for v in map(str, values.to_pylist()) if len(v) >= 5)
+        for col in pq.read_schema(path).names:
+            is_id = col.endswith(cdm["id_suffix"]) and not col.endswith(cdm["category_suffix"])
+            if is_id and col not in shared:
+                values = pc.unique(pq.read_table(path, columns=[col]).column(col).drop_null())
+                found = (v.casefold() for v in map(str, values.to_pylist()) if len(_plain(v)) >= 5)
+                source.update(dict.fromkeys(found, f"`{col}` in {path.name}"))
+    # An identifier with a letter in it is also matched with its punctuation ignored.
+    lettered = {_plain(v): where for v, where in source.items() if not v.isdigit()}
+    exact = {t.casefold() for t in re.findall(r"[\w-]+", words)}
+    loose = {_plain(t) for t in re.findall(r"[\w.-]+", words)}
+    hits = {source[v] for v in exact & source.keys()} | {
+        lettered[v] for v in loose & lettered.keys()
+    }
+    no_ids = "no identifier value from the site's tables anywhere in the bundle"
+    if hits:  # say where the value is from, never the value
+        no_ids += f": found a value of {', '.join(sorted(hits)[:3])}"
     return {
         "only the files the manifest lists, CSV and JSON": present == {*listed, "manifest.json"}
         and all(name.endswith((".csv", ".json")) for name in present),
@@ -152,9 +200,7 @@ def outbound_check(bundle, config, tables):
             IDENTIFYING.search(col) for df in csvs.values() for col in df.columns
         ),
         "no date or time anywhere in the bundle": not DATE.search(text),
-        "no identifier value from the site's tables anywhere in the bundle": ids.isdisjoint(
-            re.findall(r"[\w-]+", text)
-        ),
+        no_ids: not hits,
     }
 
 

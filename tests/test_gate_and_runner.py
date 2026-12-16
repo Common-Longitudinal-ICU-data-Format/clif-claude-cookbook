@@ -183,17 +183,52 @@ def test_the_canary_is_in_the_site_data_and_in_no_bundle(run, site_dir, round_nu
     assert CANARY not in "".join(p.read_text() for p in bundle.rglob("*") if p.is_file())
 
 
-def test_outbound_check_catches_an_identifier_the_gate_let_through(run, capsys):
+@pytest.mark.parametrize("label", [CANARY, CANARY.lower(), CANARY.replace("-", ".")])
+def test_outbound_check_catches_an_identifier_the_gate_let_through(run, capsys, label):
     source = (
         "import pandas as pd\nfrom utils.release import Table\n"
         "TABLES = ('hospitalization',)\n"
         "def run(config):\n"
-        f"    return {{'leak': Table(pd.DataFrame({{'unit': ['{CANARY}'], 'n': [20]}}), ['n'])}}\n"
+        f"    return {{'leak': Table(pd.DataFrame({{'unit': ['{label}'], 'n': [20]}}), ['n'])}}\n"
     )
     code, bundle = run(source, "site")
     assert code == 3
     assert not bundle.exists()
     assert "FAIL  no identifier value" in capsys.readouterr().out
+
+
+def test_a_count_that_equals_an_identifier_value_does_not_delete_the_bundle(run):
+    """At a large site some count will equal a numeric identifier. That is not a leak."""
+    source = (
+        "import pandas as pd\nfrom utils.release import Table\n"
+        "TABLES = ('hospitalization',)\n"
+        "def run(config):\n"
+        "    path = config['data_directory'] + '/clif_hospitalization.parquet'\n"
+        "    ids = pd.read_parquet(path, columns=['hospitalization_id'])['hospitalization_id']\n"
+        "    n = int(ids.astype(str)[ids.astype(str).str.fullmatch(r'[1-9][0-9]{4,}')].iloc[0])\n"
+        "    return {'steps': Table(pd.DataFrame({'metric': ['stays'], 'n': [n]}), ['n'])}\n"
+    )
+    code, bundle = run(source, "demo")
+    assert code == 0 and (bundle / "results" / "steps.csv").exists()
+
+
+def test_outbound_check_names_the_column_and_a_site_can_exempt_a_shared_id(scratch, capsys):
+    """A hospital's id ends in _id and many patients share it. The site says so in its config."""
+    data = scratch / "shared_id"
+    data.mkdir()
+    stays = pd.DataFrame({"hospitalization_id": [f"H{i:05d}" for i in range(30)]})
+    stays.assign(hospital_id="mercy").to_parquet(data / "clif_hospitalization.parquet")
+    bundle = scratch / "shared_id_bundle"
+    (bundle / "results").mkdir(parents=True)
+    (bundle / "manifest.json").write_text(json.dumps({"config": "mercy", "files": []}))
+    cdm = dict(file="clif_{table}.parquet", id_suffix="_id", category_suffix="_category")
+    config = {"data_directory": str(data), "min_cell": 11, "cdm": cdm}
+    failed = [k for k, ok in run_at_site.outbound_check(bundle, config, ()).items() if not ok]
+    assert any("`hospital_id` in clif_hospitalization.parquet" in k for k in failed)
+    assert "mercy" not in " ".join(failed)  # where it is from, never the value
+    cdm["shared_id_columns"] = ["hospital_id"]
+    checks = run_at_site.outbound_check(bundle, config, ())
+    assert checks["no identifier value from the site's tables anywhere in the bundle"]
 
 
 def test_outbound_check_reads_every_table_not_only_those_the_script_declares(run, capsys):

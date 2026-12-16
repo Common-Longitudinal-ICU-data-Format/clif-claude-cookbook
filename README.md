@@ -107,8 +107,9 @@ The only data used is the open-access MIMIC-IV Clinical Database Demo (100 patie
 format, as shipped inside the `clifpy` 2.1.0 wheel. It is published by PhysioNet under the
 [Open Database License (ODbL) v1.0](https://opendatacommons.org/licenses/odbl/1-0/). It is not
 the credentialed MIMIC-IV database. The "site" in the notebook is that demo copied three times under new
-identifiers, with faults planted. One section of the notebook reports aggregate counts from a
-single run on the full, credentialed MIMIC-IV, which is not in this repository.
+identifiers, with faults planted. One section of the notebook reports aggregate counts from one
+supervised loop on the full, credentialed MIMIC-IV, which is not in this repository. A person
+released each bundle of aggregates to the agent.
 
 Johnson, A., Bulgarelli, L., Pollard, T., Horng, S., Celi, L. A., & Mark, R. (2023). MIMIC-IV
 Clinical Database Demo (version 2.2). PhysioNet. https://doi.org/10.13026/dp1f-ex47
